@@ -124,419 +124,304 @@ end
 StartShimmer()
 
 local function RunLoveboard()
-    local __Players = game:GetService("Players")
-    local __RunService = game:GetService("RunService")
-    local __UIS = game:GetService("UserInputService")
-    local __LP = __Players.LocalPlayer
-
-    local __ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local __CollectionService = game:GetService("CollectionService")
-    local __HttpService = game:GetService("HttpService")
-    local __TweenService = game:GetService("TweenService")
-
-    local __PlayerModule = nil
-    pcall(function()
-        __PlayerModule = require(__LP.PlayerScripts:WaitForChild("PlayerModule", 5))
-    end)
-
-    local function __GetMoveVector()
-        if __PlayerModule then
-            local __ok, __controls = pcall(function() return __PlayerModule:GetControls() end)
-            if __ok and __controls then
-                local __ok2, __mv = pcall(function() return __controls:GetMoveVector() end)
-                if __ok2 and __mv then return __mv end
-            end
-        end
-        local __mv = Vector3.new()
-        if __UIS:IsKeyDown(Enum.KeyCode.W) then __mv += Vector3.new(0, 0, -1) end
-        if __UIS:IsKeyDown(Enum.KeyCode.S) then __mv += Vector3.new(0, 0, 1) end
-        if __UIS:IsKeyDown(Enum.KeyCode.A) then __mv += Vector3.new(-1, 0, 0) end
-        if __UIS:IsKeyDown(Enum.KeyCode.D) then __mv += Vector3.new(1, 0, 0) end
-        if __mv.Magnitude > 1 then __mv = __mv.Unit end
-        return __mv
-    end
-
-    local function __FindCharacterModel(__part)
-        local __node = __part
-        local __depth = 0
-        while __node and __depth < 8 do
-            if __node:IsA("Model") and __node:FindFirstChildOfClass("Humanoid") then
-                return __node
-            end
-            __node = __node.Parent
-            __depth = __depth + 1
-        end
-        return nil
-    end
-
-    local function __IsCharacterPart(__part)
-        if not __part then return false end
-        local __model = __FindCharacterModel(__part)
-        if __model then return true end
-        local __node = __part.Parent
-        local __depth = 0
-        while __node and __depth < 4 do
-            if __node:IsA("Accessory") or __node:IsA("Tool") or __node:IsA("Backpack") then return true end
-            __node = __node.Parent
-            __depth = __depth + 1
-        end
-        return false
-    end
-
-    local function __PartIsOtherPlayer(__part)
-        if not __part then return false end
-        local __model = __FindCharacterModel(__part)
-        if __model and __model ~= __LP.Character then return true end
-        return false
-    end
-
-    local function __NameHas(__text, __key)
-        return string.find(string.lower(tostring(__text)), __key, 1, true) ~= nil
-    end
-
-    local function __CarryState(__char)
-        if not __char then return false, "nochar" end
-        for __name, __value in pairs(__char:GetAttributes()) do
-            local __ln = string.lower(__name)
-            if __NameHas(__ln, "drag") or __NameHas(__ln, "carry") or __NameHas(__ln, "grab") or __NameHas(__ln, "pickup") then
-                if __value == true then return true, "attr:" .. __name end
-                if type(__value) == "string" and __value ~= "" and string.lower(__value) ~= "false" and __value ~= "0" then
-                    return true, "attr:" .. __name
-                end
-                if type(__value) == "number" and __value > 0 then return true, "attr:" .. __name end
-            end
-        end
-        for _, __child in ipairs(__char:GetChildren()) do
-            local __ln = string.lower(__child.Name)
-            if __NameHas(__ln, "dragging") or __NameHas(__ln, "carrying") or __NameHas(__ln, "dragtarget")
-                or __NameHas(__ln, "carrytarget") then
-                return true, "child:" .. __child.Name
-            end
-        end
-        for _, __d in ipairs(__char:GetDescendants()) do
-            local __p0, __p1 = nil, nil
-            if __d:IsA("Weld") or __d:IsA("ManualWeld") or __d:IsA("WeldConstraint") or __d:IsA("Motor6D") then
-                __p0, __p1 = __d.Part0, __d.Part1
-            elseif __d:IsA("AlignPosition") or __d:IsA("AlignOrientation") then
-                __p0 = __d.Attachment0 and __d.Attachment0.Parent
-                __p1 = __d.Attachment1 and __d.Attachment1.Parent
-            end
-            if __p0 or __p1 then
-                if __PartIsOtherPlayer(__p0) or __PartIsOtherPlayer(__p1) then
-                    return true, "joint:" .. __d.ClassName
-                end
-            end
-        end
-        return false, ""
-    end
+    local __rp = game:GetService("ReplicatedStorage")
+    local __cs = game:GetService("CollectionService")
+    local __pl = game:GetService("Players")
+    local __uis = game:GetService("UserInputService")
+    local __tws = game:GetService("TweenService")
+    local __rvs = game:GetService("RunService")
+    local __lp = __pl.LocalPlayer
 
     local __CFG = {
-        hoverHeight = 5.0,
-        hoverForce = 39,
-        dampingFactor = 8.5,
-        maxHeightVel = 60,
-        springFreq = 4.5,
-        springDamp = 0.8,
-        jumpImpulse = 72,
-        jumpRiseGravity = 150,
-        jumpFallGravity = 42,
-        jumpFallDrag = 0.6,
-        jumpFallStartVel = -22,
-        jumpDuration = 1.5,
-        jumpCooldown = 1.6,
-        thrusterMax = 40,
-        thrusterMin = 35,
-        thrusterGain = 5,
-        thrusterDecay = 2,
-        rayLength = 30,
-        turnSpeed = 10,
-        climbSpeed = 12,
-        climbRange = 2.5,
-        wallStickOn = true,
-        wallProbeDist = 3.0,
-        wallContactDist = 0.8,
-        wallMaxNormalY = 0.5,
-        wallMinHeight = 1.5,
-        wallMinStickGap = 0.6,
-        wallStickForce = 7,
-        wallSlideSpeed = 26,
-        wallSlideMin = 8,
-        wallPressMin = 0.05,
-        wallMemory = 0.45,
-        wallClimbBoost = 1.0,
-        boardMaterial = Enum.Material.Plastic,
-        boardColor = Color3.fromRGB(163, 162, 165),
-        boardOffsetY = -2.75,
-        boardRotationY = math.rad(90),
-        customBoardSize = Vector3.new(1.270, 0.930, 1.310),
-        meshSize = Vector3.new(1.270, 0.930, 1.310),
-        loveboardMeshUri = "rbxassetid://18184084442",
-        loveboardTextureUri = "rbxassetid://18184084505",
-        loveboardSoundId = "rbxassetid://9125986205",
-        mountDelay = 0.2,
-        toolOnHandOffset = CFrame.new(0.6, -0.4, -1.2),
-        toolOnHandRotation = CFrame.Angles(math.rad(90), math.rad(90), 0),
-        farBoardOffset = CFrame.new(0, -50, 0),
-        carryCheckEvery = 0.15,
-        filterRefreshEvery = 0.5,
-        rotateDeadZone = 0.02,
-        hoverMassFactor = 3000,
-        handleOffsetPos = Vector3.new(0.1729, 0.1216, 0.0832),
-        handleOffsetRot = Vector3.new(-89.65, 0.69, -92.42),
+        nm = "Loveboard",
+        mi = "rbxassetid://18184084442",
+        ti = "rbxassetid://18184084505",
+        ms = Vector3.new(1.270, 0.930, 1.310),
+        bs = Vector3.new(1.270, 0.930, 1.310),
+        mt = Enum.Material.Plastic,
+        cl = Color3.fromRGB(163, 162, 165),
+        hp = Vector3.new(0.1729, 0.1216, 0.0832),
+        hr = Vector3.new(-89.65, 0.69, -92.42),
+        sk = "Neon Heart Hoverboard",
+        oy = -2.75,
+        lx = 0,
+        lz = -0.15,
+        jm = 60,
+        ry = math.rad(90),
+        sd = "rbxassetid://9125986205",
+        mountDelay = 0.3,
     }
 
-    local __S = {
-        active = false, lv = nil, att = nil, hrp = nil, hum = nil,
-        thrusters = 0, heightVal = 0, heightVel = 0,
-        grounded = false, jumpRequested = false,
-        jumpActive = false,
-        jumpCooldownUntil = 0,
-        jumpVel = 0, jumpPhase = 0,
-        rayParams = nil, jumpConn = nil, initialized = false,
-        lastThrustDir = nil,
-        currentYaw = 0,
-        boardModel = nil,
-        boardEffects = nil,
-        loveSound = nil,
-        climbing = false,
-        climbVel = 0,
-        wallNormal = nil,
-        wallPart = nil,
-        wallTopY = nil,
-        wallGap = 0,
-        wallStuck = false,
-        wallLastTime = 0,
-        wallStickSince = 0,
-        wallSlideMag = 0,
-        mounting = false,
-        mountToken = 0,
-        boardOnHand = true,
-        boardFar = false,
-        tool = nil,
-        toolConn = nil,
-        toolRemovedConn = nil,
-        toolHandle = nil,
-        toolOriginalTransparency = nil,
-        carryActive = false,
-        carryReason = "",
-        carryNextCheck = 0,
-        filterNextRefresh = 0,
-        autoRotateOrig = true,
-        applyHandleGrip = nil,
-    }
-
-    local function __SpringStep(__goal, __cur, __vel, __dt, __freq, __damp)
-        local __k = __freq * __freq
-        local __c = 2 * __damp * __freq
-        local __force = __k * (__goal - __cur) - __c * __vel
-        __vel = __vel + __force * __dt
-        __cur = __cur + __vel * __dt
-        return __cur, __vel
-    end
-
-    local function __IsValidGround(__part)
-        if not __part then return false end
-        if __IsCharacterPart(__part) then return false end
-        if not __part.CanCollide then return false end
-        if __part.Transparency >= 1 then return false end
-        return true
-    end
-
-    local function __GroundRaycast(__origin, __dir, __params)
-        local __currentOrigin = __origin
-        local __remaining = __dir.Magnitude
-        local __unitDir = __dir.Unit
-        local __maxIter = 10
-        for __i = 1, __maxIter do
-            local __result = workspace:Raycast(__currentOrigin, __unitDir * __remaining, __params)
-            if not __result then return nil end
-            if __IsValidGround(__result.Instance) then
-                return __result
+    local __mod = __rp:WaitForChild("Modules", 20)
+    local __hbc = nil
+    if __mod and __mod:FindFirstChild("Flipper") then
+        local __hm = __mod:FindFirstChild("HoverboardController")
+        if __hm then
+            local __ok, __r = pcall(require, __hm)
+            if __ok then
+                __hbc = __r
             end
-            local __skip = __result.Distance + 0.1
-            __remaining = __remaining - __skip
-            if __remaining <= 0 then return nil end
-            __currentOrigin = __currentOrigin + __unitDir * __skip
-        end
-        return nil
-    end
-
-    local function __RotateCharacter(__hrp, __targetYaw, __dt, __speed)
-        local _, __curYaw, _ = __hrp.CFrame:ToOrientation()
-        local __diff = __targetYaw - __curYaw
-        while __diff > math.pi do __diff -= math.pi * 2 end
-        while __diff < -math.pi do __diff += math.pi * 2 end
-        if math.abs(__diff) < __CFG.rotateDeadZone then return end
-        local __step = __diff * math.min(__speed * __dt, 1)
-        local __newYaw = __curYaw + __step
-        local __pos = __hrp.Position
-        __hrp.CFrame = CFrame.new(__pos) * CFrame.Angles(0, __newYaw, 0)
-    end
-
-    local function __RefreshFilter()
-        local __list = {}
-        local __ch = __LP.Character
-        if __ch then table.insert(__list, __ch) end
-        for _, __p in ipairs(__Players:GetPlayers()) do
-            if __p ~= __LP and __p.Character then table.insert(__list, __p.Character) end
-        end
-        if __S.boardModel then table.insert(__list, __S.boardModel) end
-        if __S.rayParams then
-            __S.rayParams.FilterDescendantsInstances = __list
-            __S.rayParams.FilterType = Enum.RaycastFilterType.Exclude
-            __S.rayParams.RespectCanCollide = true
         end
     end
 
-    local function __MakeNumberSeq(__points)
+    local __LoveboardRide = nil
+    pcall(function()
+        local __shared = __rp:FindFirstChild("Shared")
+        local __ride = __shared and __shared:FindFirstChild("LoveboardRide")
+        if __ride then
+            __LoveboardRide = require(__ride)
+        end
+    end)
+
+    if not workspace:FindFirstChild("Characters") then
+        local __f = Instance.new("Folder")
+        __f.Name = "Characters"
+        __f.Parent = workspace
+    end
+
+    if not workspace:FindFirstChild("Debris") then
+        local __f = Instance.new("Folder")
+        __f.Name = "Debris"
+        __f.Parent = workspace
+    end
+
+    local __bmd = nil
+    local __tpl = nil
+    local __tplIsModel = false
+    local __drv = nil
+    local __cur = nil
+    local __wld = nil
+    local __htl = nil
+    local __snd = nil
+    local __trn = {}
+    local __capc = nil
+    local __rpd = false
+    local __jumpHeld = false
+    local __jumpLatch = 0
+    local __jumpAt = 0
+    local __boostOn = false
+    local __carryOn = false
+    local __carryNext = 0
+    local __humConn = nil
+    local __realFx = nil
+    local __unableLock = false
+    local __animatorRef = nil
+    local __idleTrack = nil
+    local __rideTrack = nil
+    local __animCheckNext = 0
+    local __mounting = false
+    local __mountToken = 0
+    local __hideUntil = 0
+    local __revealed = false
+    local __Client = nil
+    local __comboActive = false
+
+    local function __NSQ(points)
         local __kps = {}
-        for _, __p in ipairs(__points) do
+        for _, __p in ipairs(points) do
             table.insert(__kps, NumberSequenceKeypoint.new(__p[1], __p[2]))
         end
         return NumberSequence.new(__kps)
     end
 
-    local function __MakeColorSeq(__r, __g, __b)
-        return ColorSequence.new(Color3.fromRGB(__r, __g, __b))
+    local function __CSQ(r, g, b)
+        return ColorSequence.new(Color3.fromRGB(r, g, b))
     end
 
-    local function __ProbeWall(__hrp, __moveDir)
-        if not __CFG.wallStickOn then return nil end
-        local __params = RaycastParams.new()
-        __params.FilterType = Enum.RaycastFilterType.Exclude
-        __params.FilterDescendantsInstances = __S.rayParams and __S.rayParams.FilterDescendantsInstances or {}
-        __params.RespectCanCollide = true
-        local __castSize = Vector3.new(__hrp.Size.X * 0.98, __hrp.Size.Y * 0.98, __hrp.Size.Z * 0.98)
-        local __dirs = {}
-        if __moveDir and __moveDir.Magnitude > 0.05 then
-            table.insert(__dirs, __moveDir.Unit)
-        end
-        if __S.wallNormal and __S.wallNormal.Magnitude > 0.5 then
-            table.insert(__dirs, -__S.wallNormal.Unit)
-        end
-        for _, __d in ipairs(__dirs) do
-            local __hit = workspace:Blockcast(__hrp.CFrame, __castSize, __d * __CFG.wallProbeDist, __params)
-            if __hit and __hit.Instance and __hit.Instance:IsA("BasePart") then
-                local __part = __hit.Instance
-                local __nY = math.abs(__hit.Normal.Y)
-                local __n = Vector3.new(__hit.Normal.X, 0, __hit.Normal.Z)
-                if __n.Magnitude > 0.05
-                    and __nY <= __CFG.wallMaxNormalY
-                    and __part.Transparency < 1
-                    and __part.Size.Y >= __CFG.wallMinHeight
-                    and not __IsCharacterPart(__part)
-                then
-                    return {
-                        part = __part,
-                        normal = __n.Unit,
-                        topY = __part.Position.Y + __part.Size.Y * 0.5,
-                        distance = __hit.Distance,
-                    }
+    local function __CLN(root)
+        for _, __d in ipairs(root:GetDescendants()) do
+            if __d:IsA("Script") or __d:IsA("LocalScript") or __d:IsA("ModuleScript") then
+                __d:Destroy()
+            elseif __d:IsA("BodyMover") or __d:IsA("AlignOrientation") or __d:IsA("AlignPosition") or __d:IsA("VectorForce") or __d:IsA("LinearVelocity") or __d:IsA("Torque") then
+                __d:Destroy()
+            elseif __d:IsA("WeldConstraint") or __d:IsA("Weld") or __d:IsA("Motor6D") or __d:IsA("Snap") then
+                local __p0 = __d.Part0
+                local __p1 = __d.Part1
+                if not (__p0 and __p1 and __p0:IsDescendantOf(root) and __p1:IsDescendantOf(root)) then
+                    __d:Destroy()
                 end
             end
         end
-        return nil
     end
 
-    local function __MakeNumberRange(__min, __max)
-        return NumberRange.new(__min, __max)
+    local function __MSH()
+        local __h = Instance.new("MeshPart")
+        __h.Name = "Base"
+        __h.Size = __CFG.bs
+        __h.Material = __CFG.mt
+        __h.Color = __CFG.cl
+        __h.Anchored = false
+        __h.CanCollide = false
+        __h.Massless = true
+        __h.Transparency = 0
+        local __ok = pcall(function()
+            __h.MeshContent = Content.fromUri(__CFG.mi)
+            __h.TextureContent = Content.fromUri(__CFG.ti)
+        end)
+        if not __ok then
+            pcall(function()
+                __h.MeshId = __CFG.mi
+                __h.TextureID = __CFG.ti
+            end)
+        end
+        pcall(function()
+            __h.MeshSize = __CFG.ms
+        end)
+        return __h
     end
 
-    local function __CreateLoveboardEffects(__board)
-        local __created = {}
-        local function __track(__inst) table.insert(__created, __inst); return __inst end
+    local function __FBP()
+        if __tpl then
+            local __ok, __c = pcall(function()
+                return __tpl:Clone()
+            end)
+            if __ok and __c then
+                return __c
+            end
+            __tpl = nil
+        end
+        local __exe = __rp:FindFirstChild("exe_storage")
+        local __tools = __exe and __exe:FindFirstChild("tools")
+        if __tools then
+            for _, __c in ipairs(__tools:GetChildren()) do
+                if __c:IsA("Tool") and ((__c:GetAttribute("ToolName") == "Loveboard") or (__c.Name:lower() == "loveboard")) then
+                    local __h = __c:FindFirstChild("Handle")
+                    if not (__h and __h:IsA("BasePart")) then
+                        __h = __c:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if __h then
+                        local __ok, __cl = pcall(function()
+                            return __h:Clone()
+                        end)
+                        if __ok and __cl then
+                            __tpl = __cl
+                            __tplIsModel = false
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        if __tpl then
+            __CLN(__tpl)
+            __tpl.Anchored = false
+            __tpl.CanCollide = false
+            __tpl.Massless = true
+            local __ok, __c = pcall(function()
+                return __tpl:Clone()
+            end)
+            if __ok and __c then
+                return __c
+            end
+            __tpl = nil
+        end
+        return __MSH()
+    end
 
-        local __glow = __track(Instance.new("ParticleEmitter"))
+    local function __GMD()
+        local __b = __FBP()
+        __b.Name = "Base"
+        __b.Anchored = true
+        __b.CanCollide = false
+        __b.Massless = true
+        if not __b:GetAttribute("LoveboardSkin") then
+            __b:SetAttribute("LoveboardSkin", __CFG.sk)
+        end
+        return __b
+    end
+
+    local function __EFX(part)
+        local __glow = Instance.new("ParticleEmitter")
         __glow.Name = "Glow"
         __glow.Texture = "rbxassetid://18189235524"
-        __glow.Color = __MakeColorSeq(255, 143, 253)
-        __glow.Size = __MakeNumberSeq({{0, 2.5}, {1, 2.5}})
-        __glow.Transparency = __MakeNumberSeq({{0, 1.0}, {0.3, 0.694}, {1, 1.0}})
-        __glow.Lifetime = __MakeNumberRange(0.5, 0.5)
-        __glow.Rate = 15
-        __glow.Speed = __MakeNumberRange(0.001, 0.001)
+        __glow.Color = __CSQ(255, 143, 253)
+        __glow.Size = __NSQ({ { 0, 1.8 }, { 1, 1.8 } })
+        __glow.Transparency = __NSQ({ { 0, 1.0 }, { 0.3, 0.75 }, { 1, 1.0 } })
+        __glow.Lifetime = NumberRange.new(0.4, 0.4)
+        __glow.Rate = 8
+        __glow.Speed = NumberRange.new(0.001, 0.001)
         __glow.SpreadAngle = Vector2.new(0, 0)
-        __glow.Rotation = __MakeNumberRange(0, 0)
-        __glow.RotSpeed = __MakeNumberRange(0, 0)
+        __glow.Rotation = NumberRange.new(0, 0)
+        __glow.RotSpeed = NumberRange.new(0, 0)
         __glow.Acceleration = Vector3.new(0, 0, 0)
         __glow.Drag = 0
         __glow.EmissionDirection = Enum.NormalId.Top
-        __glow.LightEmission = 1
+        __glow.LightEmission = 0.6
         __glow.LightInfluence = 0
         __glow.ZOffset = 0
         __glow.LockedToPart = true
         __glow.Orientation = Enum.ParticleOrientation.FacingCamera
-        __glow.Enabled = false
-        __glow.Parent = __board
+        __glow.Enabled = true
+        __glow.Parent = part
 
-        local __stars = __track(Instance.new("ParticleEmitter"))
+        local __stars = Instance.new("ParticleEmitter")
         __stars.Name = "Stars"
         __stars.Texture = "rbxassetid://18189333367"
-        __stars.Color = __MakeColorSeq(132, 70, 255)
-        __stars.Size = __MakeNumberSeq({{0, 0}, {0.5, 0.25}, {1, 0}})
-        __stars.Transparency = __MakeNumberSeq({{0, 0}, {1, 0}})
-        __stars.Lifetime = __MakeNumberRange(0.5, 0.5)
-        __stars.Rate = 10
-        __stars.Speed = __MakeNumberRange(0.001, 0.001)
-        __stars.SpreadAngle = Vector2.new(0, 0)
-        __stars.Rotation = __MakeNumberRange(0, 0)
-        __stars.RotSpeed = __MakeNumberRange(0, 0)
-        __stars.Acceleration = Vector3.new(0, 0, 0)
-        __stars.Drag = 0
+        __stars.Color = __CSQ(132, 70, 255)
+        __stars.Size = __NSQ({ { 0, 0 }, { 0.5, 0.18 }, { 1, 0 } })
+        __stars.Transparency = __NSQ({ { 0, 0 }, { 1, 0 } })
+        __stars.Lifetime = NumberRange.new(0.5, 0.7)
+        __stars.Rate = 5
+        __stars.Speed = NumberRange.new(0.8, 1.5)
+        __stars.SpreadAngle = Vector2.new(20, 20)
+        __stars.Rotation = NumberRange.new(0, 0)
+        __stars.RotSpeed = NumberRange.new(0, 0)
+        __stars.Acceleration = Vector3.new(0, 1.0, 0)
+        __stars.Drag = 1.0
         __stars.EmissionDirection = Enum.NormalId.Top
-        __stars.LightEmission = 1
+        __stars.LightEmission = 0.8
         __stars.LightInfluence = 0
         __stars.ZOffset = 1
         __stars.LockedToPart = true
         __stars.Orientation = Enum.ParticleOrientation.FacingCamera
-        __stars.Enabled = false
-        __stars.Parent = __board
+        __stars.Enabled = true
+        __stars.Parent = part
 
-        local __heartsMain = __track(Instance.new("ParticleEmitter"))
+        local __heartsMain = Instance.new("ParticleEmitter")
         __heartsMain.Name = "Hearts"
         __heartsMain.Texture = "rbxassetid://18189383435"
-        __heartsMain.Color = __MakeColorSeq(255, 85, 238)
-        __heartsMain.Size = __MakeNumberSeq({{0, 0}, {0.501, 0.2}, {0.699, 0}, {1, 0.5}})
-        __heartsMain.Transparency = __MakeNumberSeq({{0, 0}, {0.414, 0.65}, {0.699, 0}, {1, 1}})
-        __heartsMain.Lifetime = __MakeNumberRange(0.5, 0.5)
-        __heartsMain.Rate = 20
-        __heartsMain.Speed = __MakeNumberRange(0.001, 0.001)
-        __heartsMain.SpreadAngle = Vector2.new(0, 0)
-        __heartsMain.Rotation = __MakeNumberRange(0, 0)
-        __heartsMain.RotSpeed = __MakeNumberRange(0, 0)
-        __heartsMain.Acceleration = Vector3.new(0, 0, 0)
-        __heartsMain.Drag = 0
+        __heartsMain.Color = __CSQ(255, 85, 238)
+        __heartsMain.Size = __NSQ({ { 0, 0 }, { 0.501, 0.16 }, { 0.699, 0 }, { 1, 0.4 } })
+        __heartsMain.Transparency = __NSQ({ { 0, 0 }, { 0.414, 0.65 }, { 0.699, 0 }, { 1, 1 } })
+        __heartsMain.Lifetime = NumberRange.new(0.6, 0.9)
+        __heartsMain.Rate = 10
+        __heartsMain.Speed = NumberRange.new(0.8, 1.6)
+        __heartsMain.SpreadAngle = Vector2.new(25, 25)
+        __heartsMain.Rotation = NumberRange.new(0, 0)
+        __heartsMain.RotSpeed = NumberRange.new(0, 0)
+        __heartsMain.Acceleration = Vector3.new(0, 1.5, 0)
+        __heartsMain.Drag = 1.0
         __heartsMain.EmissionDirection = Enum.NormalId.Top
-        __heartsMain.LightEmission = 1
+        __heartsMain.LightEmission = 0.8
         __heartsMain.LightInfluence = 0
         __heartsMain.ZOffset = 1
         __heartsMain.LockedToPart = true
         __heartsMain.Orientation = Enum.ParticleOrientation.FacingCamera
-        __heartsMain.Enabled = false
-        __heartsMain.Parent = __board
+        __heartsMain.Enabled = true
+        __heartsMain.Parent = part
 
-        local __att0 = __track(Instance.new("Attachment"))
-        __att0.Name = "HeartAttLeft"
-        __att0.Position = Vector3.new(-1.150, -0.200, 0.025)
-        __att0.Orientation = Vector3.new(0, 0, 0)
-        __att0.Parent = __board
+        local __attL = Instance.new("Attachment")
+        __attL.Name = "HeartAttLeft"
+        __attL.Position = Vector3.new(-1.150, -0.200, 0.025)
+        __attL.Orientation = Vector3.new(0, 0, 0)
+        __attL.Parent = part
 
-        local __heartsL = __track(Instance.new("ParticleEmitter"))
+        local __heartsL = Instance.new("ParticleEmitter")
         __heartsL.Name = "Hearts"
         __heartsL.Texture = "rbxassetid://18189383435"
-        __heartsL.Color = __MakeColorSeq(255, 85, 238)
-        __heartsL.Size = __MakeNumberSeq({
-            {0.0, 0.0}, {0.1, 0.171}, {0.2, 0.308}, {0.3, 0.426},
-            {0.4, 0.532}, {0.5, 0.628}, {0.6, 0.717}, {0.7, 0.799},
-            {0.8, 0.875}, {0.9, 0.945}, {1.0, 1.0}
+        __heartsL.Color = __CSQ(255, 85, 238)
+        __heartsL.Size = __NSQ({
+            { 0.0, 0.0 }, { 0.1, 0.171 }, { 0.2, 0.308 }, { 0.3, 0.426 },
+            { 0.4, 0.532 }, { 0.5, 0.628 }, { 0.6, 0.717 }, { 0.7, 0.799 },
+            { 0.8, 0.875 }, { 0.9, 0.945 }, { 1.0, 1.0 }
         })
-        __heartsL.Transparency = __MakeNumberSeq({{0, 0}, {1, 1}})
-        __heartsL.Lifetime = __MakeNumberRange(0.25, 0.25)
+        __heartsL.Transparency = __NSQ({ { 0, 0 }, { 1, 1 } })
+        __heartsL.Lifetime = NumberRange.new(0.25, 0.25)
         __heartsL.Rate = 20
-        __heartsL.Speed = __MakeNumberRange(5, 5)
+        __heartsL.Speed = NumberRange.new(5, 5)
         __heartsL.SpreadAngle = Vector2.new(0, 0)
-        __heartsL.Rotation = __MakeNumberRange(-360, 360)
-        __heartsL.RotSpeed = __MakeNumberRange(0, 0)
+        __heartsL.Rotation = NumberRange.new(-360, 360)
+        __heartsL.RotSpeed = NumberRange.new(0, 0)
         __heartsL.Acceleration = Vector3.new(0, 0, 0)
         __heartsL.Drag = 2
         __heartsL.EmissionDirection = Enum.NormalId.Bottom
@@ -545,27 +430,27 @@ local function RunLoveboard()
         __heartsL.ZOffset = 0
         __heartsL.LockedToPart = true
         __heartsL.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
-        __heartsL.Enabled = false
-        __heartsL.Parent = __att0
+        __heartsL.Enabled = true
+        __heartsL.Parent = __attL
 
-        local __att1 = __track(Instance.new("Attachment"))
-        __att1.Name = "HeartAttRight"
-        __att1.Position = Vector3.new(1.350, -0.200, 0.025)
-        __att1.Orientation = Vector3.new(0, 0, 0)
-        __att1.Parent = __board
+        local __attR = Instance.new("Attachment")
+        __attR.Name = "HeartAttRight"
+        __attR.Position = Vector3.new(1.350, -0.200, 0.025)
+        __attR.Orientation = Vector3.new(0, 0, 0)
+        __attR.Parent = part
 
-        local __heartsR = __track(Instance.new("ParticleEmitter"))
+        local __heartsR = Instance.new("ParticleEmitter")
         __heartsR.Name = "Hearts"
         __heartsR.Texture = "rbxassetid://18189383435"
-        __heartsR.Color = __MakeColorSeq(255, 85, 238)
+        __heartsR.Color = __CSQ(255, 85, 238)
         __heartsR.Size = __heartsL.Size
         __heartsR.Transparency = __heartsL.Transparency
-        __heartsR.Lifetime = __MakeNumberRange(0.25, 0.25)
+        __heartsR.Lifetime = NumberRange.new(0.25, 0.25)
         __heartsR.Rate = 20
-        __heartsR.Speed = __MakeNumberRange(5, 5)
+        __heartsR.Speed = NumberRange.new(5, 5)
         __heartsR.SpreadAngle = Vector2.new(0, 0)
-        __heartsR.Rotation = __MakeNumberRange(-360, 360)
-        __heartsR.RotSpeed = __MakeNumberRange(0, 0)
+        __heartsR.Rotation = NumberRange.new(-360, 360)
+        __heartsR.RotSpeed = NumberRange.new(0, 0)
         __heartsR.Acceleration = Vector3.new(0, 0, 0)
         __heartsR.Drag = 2
         __heartsR.EmissionDirection = Enum.NormalId.Bottom
@@ -574,141 +459,1006 @@ local function RunLoveboard()
         __heartsR.ZOffset = 0
         __heartsR.LockedToPart = true
         __heartsR.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
-        __heartsR.Enabled = false
-        __heartsR.Parent = __att1
+        __heartsR.Enabled = true
+        __heartsR.Parent = __attR
 
-        local __attMid = __track(Instance.new("Attachment"))
-        __attMid.Name = "Middle"
-        __attMid.Position = Vector3.new(0, 0, 0)
-        __attMid.Parent = __board
+        local __mid = Instance.new("Attachment")
+        __mid.Name = "Middle"
+        __mid.Position = Vector3.new(0, 0, 0)
+        __mid.Parent = part
 
-        local __light = __track(Instance.new("PointLight"))
-        __light.Name = "Light"
-        __light.Color = Color3.fromRGB(255, 180, 254)
-        __light.Brightness = 1
-        __light.Range = 5
-        __light.Enabled = false
-        __light.Parent = __attMid
-
-        return __created
+        local __lt = Instance.new("PointLight")
+        __lt.Name = "Light"
+        __lt.Color = Color3.fromRGB(255, 180, 254)
+        __lt.Brightness = 0.6
+        __lt.Range = 4
+        __lt.Enabled = true
+        __lt.Parent = __mid
     end
 
-    local function __SetEffectsEnabled(__enabled)
-        if not __S.boardEffects then return end
-        for _, __fx in ipairs(__S.boardEffects) do
-            if __fx:IsA("ParticleEmitter") or __fx:IsA("PointLight") or __fx:IsA("SpotLight") or __fx:IsA("SurfaceLight") then
-                pcall(function() __fx.Enabled = __enabled end)
-            end
+    local function __SND(ch)
+        if __snd and __snd.Parent then
+            return
         end
+        local __hrp = ch:FindFirstChild("HumanoidRootPart") or ch
+        local __s = Instance.new("Sound")
+        __s.Name = "LoveboardSoundPersistent"
+        __s.SoundId = __CFG.sd
+        __s.Looped = true
+        __s.Volume = 0
+        __s.Parent = __hrp
+        __snd = __s
+        if not __snd.IsPlaying then
+            __snd.TimePosition = 0
+            __snd.Volume = 0
+            __snd:Play()
+        end
+        local __tw = __tws:Create(__snd, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Volume = 0.5 })
+        __tw:Play()
     end
 
-    local function __CreateBoardVisual()
-        if __S.boardModel and __S.boardModel.Parent then return __S.boardModel end
-        local __board = Instance.new("MeshPart")
-        __board.Name = "HoverBoardVisual"
-        __board.Material = __CFG.boardMaterial
-        __board.Color = __CFG.boardColor
-        __board.Size = __CFG.customBoardSize
-        __board.CanCollide = false
-        __board.CanTouch = false
-        __board.CanQuery = false
-        __board.CastShadow = false
-        __board.Anchored = true
-        __board.Massless = true
-        __board.Transparency = 0
-        __board.CFrame = CFrame.new(0, 0, 0)
-        local __ok = pcall(function()
-            __board.MeshContent = Content.fromUri(__CFG.loveboardMeshUri)
-            __board.TextureContent = Content.fromUri(__CFG.loveboardTextureUri)
-        end)
-        if not __ok then
-            __board.MeshId = __CFG.loveboardMeshUri
-            __board.TextureID = __CFG.loveboardTextureUri
+    local function __SOF()
+        if not __snd or not __snd.Parent then
+            return
         end
-        pcall(function() __board.MeshSize = __CFG.meshSize end)
-        __board.Parent = workspace
-        local __fxList = __CreateLoveboardEffects(__board)
-        __S.boardEffects = __fxList
-        __SetEffectsEnabled(false)
-        __S.boardModel = __board
-        __RefreshFilter()
-        return __board
-    end
-
-    local function __DestroyBoardVisual()
-        if __S.boardEffects then
-            for _, __fx in ipairs(__S.boardEffects) do
-                pcall(function() __fx:Destroy() end)
-            end
-            __S.boardEffects = nil
-        end
-        if __S.boardModel then
-            pcall(function() __S.boardModel:Destroy() end)
-            __S.boardModel = nil
-        end
-    end
-
-    local function __SetupSound()
-        local __char = __LP.Character
-        if not __char then return end
-        if not __S.loveSound or not __S.loveSound.Parent then
-            local __sound = Instance.new("Sound")
-            __sound.Name = "LoveboardSoundPersistent"
-            __sound.SoundId = __CFG.loveboardSoundId
-            __sound.Volume = 0
-            __sound.Looped = true
-            __sound.Parent = __char:FindFirstChild("HumanoidRootPart") or __char
-            __S.loveSound = __sound
-        end
-    end
-
-    local function __FadeSoundIn()
-        if not __S.loveSound or not __S.loveSound.Parent then return end
-        if not __S.loveSound.IsPlaying then
-            __S.loveSound.TimePosition = 0
-            __S.loveSound.Volume = 0
-            __S.loveSound:Play()
-        end
-        local __tween = __TweenService:Create(
-            __S.loveSound,
-            TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-            { Volume = 0.5 }
-        )
-        __tween:Play()
-    end
-
-    local function __FadeSoundOut()
-        if not __S.loveSound or not __S.loveSound.Parent then return end
-        local __tween = __TweenService:Create(
-            __S.loveSound,
-            TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
-            { Volume = 0 }
-        )
-        __tween:Play()
+        local __tw = __tws:Create(__snd, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { Volume = 0 })
+        __tw:Play()
         task.delay(0.3, function()
-            if __S.loveSound and __S.loveSound.Parent then
+            if __snd and __snd.Parent then
                 pcall(function()
-                    __S.loveSound:Stop()
-                    __S.loveSound.TimePosition = 0
-                    __S.loveSound.Volume = 0
+                    __snd:Stop()
+                    __snd.TimePosition = 0
+                    __snd.Volume = 0
                 end)
             end
         end)
     end
 
+    local function __VCP()
+        if not __drv then
+            return
+        end
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return
+        end
+        local __v = __hrp.AssemblyLinearVelocity
+        if __v.Y > __CFG.jm then
+            __hrp.AssemblyLinearVelocity = Vector3.new(__v.X, __CFG.jm, __v.Z)
+        end
+    end
+
+    local function __NameLooksCarry(k)
+        local __s = string.lower(tostring(k))
+        if __s:find("egg") then
+            return false
+        end
+        return __s:find("carry") ~= nil or __s:find("grab") ~= nil or __s:find("drag") ~= nil or __s:find("hold") ~= nil or __s:find("pickup") ~= nil or __s:find("picked") ~= nil
+    end
+
+    local function __AttrSaysCarry()
+        for _, __inst in ipairs({ __lp, __lp.Character }) do
+            if __inst then
+                local __ok, __at = pcall(function()
+                    return __inst:GetAttributes()
+                end)
+                if __ok and type(__at) == "table" then
+                    for __k, __v in pairs(__at) do
+                        if __NameLooksCarry(__k) and __v ~= nil and __v ~= false and __v ~= 0 then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function __NearChars(rad)
+        local __out = {}
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return __out
+        end
+        for _, __p in ipairs(__pl:GetPlayers()) do
+            if __p ~= __lp then
+                local __oc = __p.Character
+                local __oh = __oc and __oc:FindFirstChild("HumanoidRootPart")
+                if __oh and (__oh.Position - __hrp.Position).Magnitude <= rad then
+                    table.insert(__out, __oc)
+                end
+            end
+        end
+        return __out
+    end
+
+    local function __MassSaysCarry()
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return false
+        end
+        local __ok, __asm = pcall(function()
+            return __hrp.AssemblyMass
+        end)
+        if not __ok or type(__asm) ~= "number" then
+            return false
+        end
+        local __own = 0
+        for _, __d in ipairs(__ch:GetDescendants()) do
+            if __d:IsA("BasePart") then
+                local __ok2, __m = pcall(function()
+                    return __d:GetMass()
+                end)
+                if __ok2 and type(__m) == "number" then
+                    __own = __own + __m
+                end
+            end
+        end
+        if __own < 1 then
+            return false
+        end
+        return __asm > __own * 1.45
+    end
+
+    local function __ConstraintSaysCarry(near)
+        local __ch = __lp.Character
+        if not __ch then
+            return false
+        end
+        local __mine = {}
+        for _, __d in ipairs(__ch:GetDescendants()) do
+            __mine[__d] = true
+        end
+        if __cur then
+            __mine[__cur] = true
+        end
+        for _, __oc in ipairs(near) do
+            for _, __d in ipairs(__oc:GetDescendants()) do
+                if __d:IsA("JointInstance") or __d:IsA("WeldConstraint") or __d:IsA("Constraint") then
+                    local __hit = false
+                    pcall(function()
+                        if __d.Part0 and __mine[__d.Part0] then
+                            __hit = true
+                        end
+                        if __d.Part1 and __mine[__d.Part1] then
+                            __hit = true
+                        end
+                    end)
+                    if not __hit then
+                        pcall(function()
+                            local __a0 = __d.Attachment0
+                            local __a1 = __d.Attachment1
+                            if __a0 and __mine[__a0.Parent] then
+                                __hit = true
+                            end
+                            if __a1 and __mine[__a1.Parent] then
+                                __hit = true
+                            end
+                        end)
+                    end
+                    if __hit then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local __carried = {}
+
+    local function __LinkedToMe(oc)
+        local __ch = __lp.Character
+        if not __ch or not oc then
+            return false
+        end
+        local __myHrp = __ch:FindFirstChild("HumanoidRootPart")
+        local __oh = oc:FindFirstChild("HumanoidRootPart")
+        if not __myHrp or not __oh then
+            return false
+        end
+        local __pw = __myHrp:FindFirstChild("PlayerWeldCarry")
+        if __pw and (__pw:IsA("Weld") or __pw:IsA("WeldConstraint") or __pw:IsA("JointInstance")) then
+            local __p0, __p1 = __pw.Part0, __pw.Part1
+            local function __isMe(x) return x == __myHrp or x:IsDescendantOf(__ch) end
+            local function __isOh(x) return x == __oh or x:IsDescendantOf(oc) end
+            if __p0 and __p1 then
+                if (__isMe(__p0) and __isOh(__p1)) or (__isMe(__p1) and __isOh(__p0)) then
+                    return true
+                end
+            end
+        end
+        local __mine = {}
+        for _, __d in ipairs(__ch:GetDescendants()) do
+            __mine[__d] = true
+        end
+        if __cur then
+            __mine[__cur] = true
+        end
+        for _, __root in ipairs({ __ch, oc }) do
+            for _, __d in ipairs(__root:GetDescendants()) do
+                if __d:IsA("JointInstance") or __d:IsA("WeldConstraint") or __d:IsA("Constraint") then
+                    local __p0, __p1 = __d.Part0, __d.Part1
+                    if __p0 and __p1 then
+                        local __p0Me = __mine[__p0] or __p0 == __myHrp
+                        local __p1Me = __mine[__p1] or __p1 == __myHrp
+                        local __p0Oh = __p0 == __oh or __p0:IsDescendantOf(oc)
+                        local __p1Oh = __p1 == __oh or __p1:IsDescendantOf(oc)
+                        if (__p0Me and __p1Oh) or (__p1Me and __p0Oh) then
+                            return true
+                        end
+                    end
+                    local __a0, __a1 = __d.Attachment0, __d.Attachment1
+                    if __a0 and __a1 then
+                        local __q0, __q1 = __a0.Parent, __a1.Parent
+                        local __q0Me = __mine[__q0] or __q0 == __myHrp
+                        local __q1Me = __mine[__q1] or __q1 == __myHrp
+                        local __q0Oh = __q0 == __oh or __q0:IsDescendantOf(oc)
+                        local __q1Oh = __q1 == __oh or __q1:IsDescendantOf(oc)
+                        if (__q0Me and __q1Oh) or (__q1Me and __q0Oh) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function __AddToRaycastFilter(inst)
+        if not (__drv and __drv.hoverboard and __drv.hoverboard._raycastParams) then
+            return
+        end
+        local __filter = __drv.hoverboard._raycastParams.FilterDescendantsInstances
+        if type(__filter) ~= "table" then
+            return
+        end
+        for _, __v in ipairs(__filter) do
+            if __v == inst then
+                return
+            end
+        end
+        table.insert(__filter, inst)
+    end
+
+    local function __RefreshRaycastFilter()
+        if not (__drv and __drv.hoverboard and __drv.hoverboard._raycastParams) then
+            return
+        end
+        for _, __p in ipairs(__pl:GetPlayers()) do
+            if __p ~= __lp and __p.Character then
+                __AddToRaycastFilter(__p.Character)
+            end
+        end
+    end
+
+    local function __RelCarry(oc)
+        local __rec = __carried[oc]
+        if not __rec then
+            return
+        end
+        __carried[oc] = nil
+        pcall(function()
+            if __rec.align then
+                __rec.align:Destroy()
+            end
+        end)
+        pcall(function()
+            if __rec.force then
+                __rec.force:Destroy()
+            end
+        end)
+        pcall(function()
+            if __rec.att then
+                __rec.att:Destroy()
+            end
+        end)
+        if oc and oc.Parent then
+            local __h = oc:FindFirstChildOfClass("Humanoid")
+            if __h then
+                pcall(function()
+                    __h.PlatformStand = false
+                    __h.AutoRotate = true
+                end)
+            end
+        end
+    end
+
+    local function __RelAllCarry()
+        local __lst = {}
+        for __oc in pairs(__carried) do
+            table.insert(__lst, __oc)
+        end
+        for _, __oc in ipairs(__lst) do
+            __RelCarry(__oc)
+        end
+    end
+
+    local function __CarryTarget()
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return nil
+        end
+        local __best = nil
+        local __bestd = 99
+        for _, __p in ipairs(__pl:GetPlayers()) do
+            if __p ~= __lp then
+                local __oc = __p.Character
+                local __oh = __oc and __oc:FindFirstChild("HumanoidRootPart")
+                if __oh and __oh.Parent and __oc:FindFirstChildOfClass("Humanoid") then
+                    local __d = (__oh.Position - __hrp.Position).Magnitude
+                    if __d <= 10 then
+                        local __linked = __LinkedToMe(__oc)
+                        if (__linked or __d <= 5.5) and __d < __bestd then
+                            __best = __oc
+                            __bestd = __d
+                        end
+                    end
+                end
+            end
+        end
+        return __best
+    end
+
+    local function __HoldCarry(oc)
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        local __oh = oc and oc:FindFirstChild("HumanoidRootPart")
+        local __hum = oc and oc:FindFirstChildOfClass("Humanoid")
+        if not (__hrp and __oh and __hum) then
+            return
+        end
+        __AddToRaycastFilter(oc)
+        local __linked = __LinkedToMe(oc)
+        if __linked then
+            local __rec = __carried[oc]
+            if not __rec then
+                __rec = { linked = true }
+                __carried[oc] = __rec
+            end
+            pcall(function()
+                __hum.PlatformStand = true
+                __hum.AutoRotate = false
+            end)
+            return
+        end
+        local __rec = __carried[oc]
+        if not __rec or not __rec.force or not __rec.force.Parent or not __rec.align or not __rec.align.Parent then
+            if __rec then
+                __RelCarry(oc)
+            end
+            local __att = Instance.new("Attachment")
+            __att.Name = "LoveboardCarry"
+            __att.Parent = __oh
+            local __f = Instance.new("VectorForce")
+            __f.Name = "LoveboardNoGrav"
+            __f.Attachment0 = __att
+            __f.RelativeTo = Enum.ActuatorRelativeTo.World
+            __f.ApplyAtCenterOfMass = true
+            __f.Force = Vector3.new(0, __oh.AssemblyMass * workspace.Gravity, 0)
+            __f.Parent = __oh
+            local __a = Instance.new("AlignOrientation")
+            __a.Name = "LoveboardAngle"
+            __a.Attachment0 = __att
+            __a.Mode = Enum.OrientationAlignmentMode.OneAttachment
+            __a.RigidityEnabled = true
+            __a.ReactionTorqueEnabled = false
+            __a.Parent = __oh
+            __rec = { att = __att, force = __f, align = __a }
+            __carried[oc] = __rec
+        end
+        pcall(function()
+            __hum.PlatformStand = true
+            __hum.AutoRotate = false
+        end)
+        pcall(function()
+            __rec.force.Force = Vector3.new(0, __oh.AssemblyMass * workspace.Gravity, 0)
+        end)
+        local __base = __hrp.CFrame
+        local __targetC = CFrame.new(__oh.Position) * (__base - __base.Position)
+        pcall(function()
+            __rec.align.CFrame = __targetC
+        end)
+        local __vy = __hrp.AssemblyLinearVelocity.Y
+        local __v = __oh.AssemblyLinearVelocity
+        if math.abs(__v.Y - __vy) > 0.5 then
+            pcall(function()
+                __oh.AssemblyLinearVelocity = Vector3.new(__v.X, __vy, __v.Z)
+            end)
+        end
+    end
+
+    local function __CheckCarry()
+        if __AttrSaysCarry() then
+            return true
+        end
+        local __near = __NearChars(14)
+        if #__near == 0 then
+            return false
+        end
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if __hrp then
+            for _, __oc in ipairs(__near) do
+                local __oh = __oc:FindFirstChild("HumanoidRootPart")
+                if __oh and (__oh.Position - __hrp.Position).Magnitude <= 5.5 then
+                    return true
+                end
+            end
+        end
+        if __MassSaysCarry() then
+            return true
+        end
+        return __ConstraintSaysCarry(__near)
+    end
+
+    local function __IsRagdollBlocked()
+        local __ch = __lp.Character
+        if not __ch then
+            return true
+        end
+        if __ch:FindFirstChild("RagdollTrigger") or __ch:FindFirstChild("Dead") or __ch:FindFirstChild("BeingCarried") or __ch:FindFirstChild("stunned") then
+            return true
+        end
+        local __hum = __ch:FindFirstChildOfClass("Humanoid")
+        if not __hum then
+            return true
+        end
+        if __hum.Health <= 0 then
+            return true
+        end
+        local __ok, __rag = pcall(function()
+            return __hum:GetAttribute("Ragdoll") or __ch:GetAttribute("Ragdoll") or __lp:GetAttribute("Ragdoll")
+        end)
+        if __ok and __rag then
+            return true
+        end
+        local __state = __hum:GetState()
+        if __state == Enum.HumanoidStateType.Ragdoll or __state == Enum.HumanoidStateType.Dead then
+            return true
+        end
+        return false
+    end
+
+    local function __IsLoveboardBlockedByMap()
+        if __unableLock then
+            return true
+        end
+        local __ch = __lp.Character
+        if __ch then
+            for __k, __v in pairs(__ch:GetAttributes()) do
+                local __s = string.lower(__k)
+                if (__s:find("loveboard") or __s:find("hover")) and (__v == false or __v == "false" or __v == 0 or __s:find("block") or __s:find("disabl")) then
+                    return true
+                end
+            end
+        end
+        for __k, __v in pairs(workspace:GetAttributes()) do
+            local __s = string.lower(__k)
+            if (__s:find("loveboard") or __s:find("hover")) and (__v == false or __v == "false" or __v == 0 or __s:find("block") or __s:find("disabl")) then
+                return true
+            end
+        end
+        if __drv and __drv.hoverboard then
+            local __hb = __drv.hoverboard
+            if __hb._blocked == true or __hb._disabled == true or __hb._canUse == false then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function __JumpDown()
+        if __jumpHeld or os.clock() < __jumpLatch then
+            return true
+        end
+        local __ch = __lp.Character
+        local __hum = __ch and __ch:FindFirstChildOfClass("Humanoid")
+        if __hum and __hum.Jump then
+            return true
+        end
+        if __uis:IsKeyDown(Enum.KeyCode.Space) or __uis:IsKeyDown(Enum.KeyCode.ButtonA) then
+            return true
+        end
+        return false
+    end
+
+    local function __BindHum(ch)
+        if __humConn then
+            __humConn:Disconnect()
+            __humConn = nil
+        end
+        if not ch then
+            return
+        end
+        local __hum = ch:FindFirstChildOfClass("Humanoid")
+        if not __hum then
+            return
+        end
+        __humConn = __hum:GetPropertyChangedSignal("Jump"):Connect(function()
+            if __hum.Jump then
+                __jumpLatch = os.clock() + 0.35
+            end
+        end)
+    end
+
+    local function __TriggerJump(hb, now)
+        hb._jumpRequested = true
+        hb._jumpCooldown = true
+        __jumpAt = now
+        __boostOn = false
+        task.delay(0.3, function()
+            if __drv and __drv.hoverboard == hb then
+                hb._jumpRequested = false
+            end
+        end)
+        task.delay(1.5, function()
+            if __drv and __drv.hoverboard == hb then
+                hb._jumpCooldown = false
+            end
+        end)
+    end
+
+    local function __StopBoardAnims()
+        if __rideTrack then
+            pcall(function()
+                __rideTrack:Stop(0)
+            end)
+            pcall(function()
+                __rideTrack:Destroy()
+            end)
+        end
+        if __idleTrack then
+            pcall(function()
+                __idleTrack:Stop(0)
+            end)
+            pcall(function()
+                __idleTrack:Destroy()
+            end)
+        end
+        __rideTrack = nil
+        __idleTrack = nil
+        __animatorRef = nil
+    end
+
+    local function __SetupBoardAnims(board)
+        __StopBoardAnims()
+        if not board then
+            return
+        end
+        if not (__LoveboardRide and type(__LoveboardRide) == "table" and type(__LoveboardRide.GetBoardAnimations) == "function") then
+            return
+        end
+        local __ok, __animator, __idleAnim, __rideAnim = pcall(__LoveboardRide.GetBoardAnimations, board, __CFG.sk)
+        if not (__ok and __animator) then
+            return
+        end
+        __animatorRef = __animator
+        if __idleAnim and __idleAnim.AnimationId ~= "" then
+            local __ok2, __tr = pcall(function()
+                return __animator:LoadAnimation(__idleAnim)
+            end)
+            if __ok2 and __tr then
+                __tr.Looped = true
+                __tr.Priority = Enum.AnimationPriority.Idle
+                __idleTrack = __tr
+            end
+        end
+        if __rideAnim and __rideAnim.AnimationId ~= "" then
+            local __ok3, __tr = pcall(function()
+                return __animator:LoadAnimation(__rideAnim)
+            end)
+            if __ok3 and __tr then
+                __tr.Looped = true
+                __tr.Priority = Enum.AnimationPriority.Movement
+                __rideTrack = __tr
+            end
+        end
+        if __rideTrack then
+            pcall(function()
+                __rideTrack:Play(0)
+            end)
+        end
+        if __idleTrack and (not __rideTrack or not __rideTrack.IsPlaying) then
+            pcall(function()
+                __idleTrack:Play(0)
+            end)
+        end
+    end
+
+    local function __EnsureBoardAnims()
+        if not __animatorRef then
+            return
+        end
+        if __rideTrack and not __rideTrack.IsPlaying then
+            pcall(function()
+                __rideTrack:Play(0)
+            end)
+        end
+        if __idleTrack and not __idleTrack.IsPlaying and (not __rideTrack or not __rideTrack.IsPlaying) then
+            pcall(function()
+                __idleTrack:Play(0)
+            end)
+        end
+    end
+
+    local function __SetToolHidden(hidden)
+        if not __htl then
+            return
+        end
+        if hidden then
+            local __h = __htl:FindFirstChild("Handle")
+            if __h then
+                __trn = {}
+                table.insert(__trn, { __h, __h.Transparency })
+                __h.Transparency = 1
+                for _, __d in ipairs(__h:GetDescendants()) do
+                    if __d:IsA("BasePart") then
+                        table.insert(__trn, { __d, __d.Transparency })
+                        __d.Transparency = 1
+                    end
+                end
+            end
+        else
+            for _, __o in ipairs(__trn) do
+                pcall(function()
+                    __o[1].Transparency = __o[2]
+                end)
+            end
+            __trn = {}
+        end
+    end
+
+    local function __RevealBoard()
+        if not __drv or not __cur or __revealed then
+            return
+        end
+        __revealed = true
+        __cur.Transparency = 0
+        __EFX(__cur)
+        if __LoveboardRide and type(__LoveboardRide) == "table" and type(__LoveboardRide.StartBoardEffects) == "function" then
+            local __holder = Instance.new("Folder")
+            __holder.Name = "LoveboardBaseModel"
+            __holder.Parent = workspace
+            __cur.Parent = __holder
+            local __ok, __list = pcall(__LoveboardRide.StartBoardEffects, __holder, __CFG.sk)
+            if __ok and type(__list) == "table" then
+                __realFx = __list
+            end
+        end
+        __SetupBoardAnims(__cur)
+        __SetToolHidden(true)
+        local __ch = __lp.Character
+        if __ch then
+            __SND(__ch)
+        end
+    end
+
+    local function __DMT()
+        __hideUntil = 0
+        __revealed = false
+        __mounting = false
+        __mountToken = __mountToken + 1
+        __StopBoardAnims()
+        __SetToolHidden(false)
+        __SOF()
+        if __capc then
+            __capc:Disconnect()
+            __capc = nil
+        end
+        if __drv then
+            pcall(function()
+                __drv:dismount()
+            end)
+            __drv = nil
+        end
+        if __wld then
+            __wld:Destroy()
+            __wld = nil
+        end
+        if __realFx then
+            for _, __fx in ipairs(__realFx) do
+                pcall(function() __fx:Destroy() end)
+            end
+            __realFx = nil
+        end
+        if __cur then
+            pcall(function() __cs:RemoveTag(__cur, "LoveboardBoard") end)
+            local __p = __cur.Parent
+            __cur:Destroy()
+            if __p and __p.Name == "LoveboardBaseModel" then
+                __p:Destroy()
+            end
+            __cur = nil
+        end
+        __carryOn = false
+        __RelAllCarry()
+        __boostOn = false
+        local __ch = __lp.Character
+        if __ch then
+            local __hum = __ch:FindFirstChildOfClass("Humanoid")
+            if __hum then
+                __hum.PlatformStand = false
+                pcall(function()
+                    __hum:ChangeState(Enum.HumanoidStateType.Freefall)
+                end)
+            end
+            local __hrp = __ch:FindFirstChild("HumanoidRootPart")
+            if __hrp then
+                local __v = __hrp.AssemblyLinearVelocity
+                __hrp.AssemblyLinearVelocity = Vector3.new(math.clamp(__v.X, -18, 18), math.clamp(__v.Y, -60, 6), math.clamp(__v.Z, -18, 18))
+            end
+        end
+    end
+
+    local function __CarryTick()
+        if __drv and __hideUntil > 0 and os.clock() >= __hideUntil then
+            __hideUntil = 0
+            __RevealBoard()
+        end
+        if __drv and __IsLoveboardBlockedByMap() then
+            __unableLock = true
+            __DMT()
+            return
+        end
+        if __drv and __IsRagdollBlocked() then
+            __DMT()
+            return
+        end
+        if not __drv then
+            __carryOn = false
+            __RelAllCarry()
+            return
+        end
+        if __hideUntil > 0 and __drv.hoverboard then
+            local __hb = __drv.hoverboard
+            local __bv = __hb._bodyVelocity
+            if __bv and __bv.Parent then
+                local __curV = __bv.Velocity
+                __bv.Velocity = Vector3.new(__curV.X, math.min(0, __curV.Y), __curV.Z)
+            end
+            __hb._heightVal = 0
+            __hb._heightVel = 0
+        end
+        local __nowA = os.clock()
+        if __nowA >= __animCheckNext then
+            __animCheckNext = __nowA + 0.25
+            __EnsureBoardAnims()
+        end
+        local __now = os.clock()
+        if __now >= __carryNext then
+            __carryNext = __now + 0.15
+            __RefreshRaycastFilter()
+            __carryOn = __CheckCarry()
+        end
+        if not __carryOn then
+            __RelAllCarry()
+            return
+        end
+        local __tgt = __CarryTarget()
+        if __tgt then
+            __HoldCarry(__tgt)
+        end
+        local __snap = {}
+        for __oc in pairs(__carried) do
+            table.insert(__snap, __oc)
+        end
+        local __myhrp = __lp.Character and __lp.Character:FindFirstChild("HumanoidRootPart")
+        for _, __oc in ipairs(__snap) do
+            local __oh = __oc:FindFirstChild("HumanoidRootPart")
+            if __oc ~= __tgt and ((not __oh) or (not __myhrp) or (__oh.Position - __myhrp.Position).Magnitude > 14) then
+                __RelCarry(__oc)
+            end
+        end
+        local __hb = __drv.hoverboard
+        if not __hb then
+            return
+        end
+        local __ch = __lp.Character
+        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return
+        end
+        if __JumpDown() and not __hb._jumpRequested and not __hb._jumpCooldown then
+            __TriggerJump(__hb, __now)
+        end
+        if not __hb._jumpRequested then
+            __boostOn = false
+            return
+        end
+        local __bv = __hb._bodyVelocity
+        if not __bv or not __bv.Parent then
+            return
+        end
+        local __vy = __hrp.AssemblyLinearVelocity.Y
+        if not __boostOn and __now > __jumpAt + 0.12 and __vy < 10 then
+            __boostOn = true
+        end
+        if __boostOn then
+            local __tv = __bv.Velocity
+            local __ny = math.min(45, math.max(__tv.Y, __vy) + 3.2)
+            if __ny > __tv.Y then
+                __bv.Velocity = Vector3.new(__tv.X, __ny, __tv.Z)
+            end
+        end
+    end
+
+    local function __DoMount()
+        if not __hbc then
+            return
+        end
+        if __drv then
+            __DMT()
+            task.wait(0.05)
+        end
+        if __IsRagdollBlocked() then
+            return
+        end
+        if __IsLoveboardBlockedByMap() then
+            __unableLock = true
+            return
+        end
+        local __ch = __lp.Character
+        if not __ch then
+            return
+        end
+        local __hrp = __ch:FindFirstChild("HumanoidRootPart")
+        if not __hrp then
+            return
+        end
+        if not __bmd then
+            __bmd = __GMD()
+        end
+        if type(__hbc.canUse) == "function" then
+            local __ok, __can = pcall(__hbc.canUse, __hbc, __bmd)
+            if __ok and __can == false then
+                __unableLock = true
+                return
+            end
+        end
+        if type(__hbc.CanUse) == "function" then
+            local __ok, __can = pcall(__hbc.CanUse, __hbc, __bmd)
+            if __ok and __can == false then
+                __unableLock = true
+                return
+            end
+        end
+        if not __hrp:FindFirstChildOfClass("Attachment") then
+            local __a = Instance.new("Attachment")
+            __a.Name = "RootAttachment"
+            __a.Parent = __hrp
+        end
+        local __b = __bmd:Clone()
+        __b.Name = "Base"
+        __b.Anchored = false
+        __b.CanCollide = false
+        __b.Massless = true
+        __b.Parent = workspace
+        __b.CFrame = __hrp.CFrame * CFrame.new(__CFG.lx, __CFG.oy, __CFG.lz or 0) * CFrame.Angles(0, __CFG.ry, 0)
+        __b.Transparency = 1
+        local __w = Instance.new("WeldConstraint")
+        __w.Part0 = __b
+        __w.Part1 = __hrp
+        __w.Parent = __b
+        local __c = __hbc.new(__b)
+        __c:Init(__b)
+        __drv = __c
+        __cur = __b
+        __wld = __w
+        if __drv and __drv.hoverboard and __drv.hoverboard._bodyVelocity then
+            __drv.hoverboard._bodyVelocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+        end
+        __RefreshRaycastFilter()
+        if not __capc then
+            __capc = __rvs.RenderStepped:Connect(__VCP)
+        end
+        __hideUntil = os.clock() + __CFG.mountDelay
+    end
+
+    local function __MNT()
+        if __mounting or not __hbc then
+            return
+        end
+        if __drv then
+            __DMT()
+            task.wait(0.05)
+        end
+        if __IsRagdollBlocked() then
+            return
+        end
+        if __IsLoveboardBlockedByMap() then
+            __unableLock = true
+            return
+        end
+        __mounting = true
+        __DoMount()
+        __mounting = false
+    end
+
+    local function __GenerateRealisticId()
+        local __chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        local __out = {}
+        for __i = 1, 16 do
+            local __idx = math.random(1, #__chars)
+            __out[__i] = __chars:sub(__idx, __idx)
+        end
+        return table.concat(__out)
+    end
+
+    local function __AlreadyOwns(weaponName)
+        if not __Client then
+            return false
+        end
+        local __ok, __data = pcall(function()
+            return __Client:GetReplion("Data")
+        end)
+        if not __ok or not __data then
+            return false
+        end
+        local __ok2, __inv = pcall(function()
+            return __data:Get("NewInventory.Items")
+        end)
+        if not __ok2 or not __inv then
+            return false
+        end
+        for _, __list in pairs(__inv) do
+            for _, __item in pairs(__list) do
+                if __item and __item.Name == weaponName then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function __AddWeaponTags(tool, weaponName, weaponInfo)
+        local __rawName = weaponName
+        local __toolName = weaponInfo.ToolName or weaponName
+        local __variants = {
+            __rawName, __rawName:lower(), __rawName:gsub("%s+", ""), __rawName:gsub("%s+", ""):lower(),
+            __toolName, __toolName:lower(), __toolName:gsub("%s+", ""), __toolName:gsub("%s+", ""):lower(),
+        }
+        for _, __tag in ipairs(__variants) do
+            if __tag ~= "" then
+                pcall(function()
+                    __cs:AddTag(tool, __tag)
+                end)
+            end
+        end
+    end
+
+    local function __IsLoveboardTool(tool)
+        if not tool or not tool:IsA("Tool") then
+            return false
+        end
+        local __nm = tostring(tool.Name):lower()
+        if __nm == "loveboard" then
+            return true
+        end
+        local __orig = tool:GetAttribute("OriginalWeapon")
+        if __orig and tostring(__orig):lower() == "loveboard" then
+            return true
+        end
+        return false
+    end
+
     local function __FindLoveboardTool()
-        local __char = __LP.Character
-        if __char then
-            for _, __c in ipairs(__char:GetChildren()) do
-                if __c:IsA("Tool") and tostring(__c.Name):lower() == "loveboard" then
+        local __ch = __lp.Character
+        if __ch then
+            for _, __c in ipairs(__ch:GetChildren()) do
+                if __IsLoveboardTool(__c) then
                     return __c
                 end
             end
         end
-        local __bp = __LP:FindFirstChild("Backpack")
+        local __bp = __lp:FindFirstChild("Backpack")
         if __bp then
             for _, __c in ipairs(__bp:GetChildren()) do
-                if __c:IsA("Tool") and tostring(__c.Name):lower() == "loveboard" then
+                if __IsLoveboardTool(__c) then
                     return __c
                 end
             end
@@ -717,649 +1467,378 @@ local function RunLoveboard()
     end
 
     local function __HasLoveboardToolNow()
-        local __char = __LP.Character
-        if __char then
-            for _, __c in ipairs(__char:GetChildren()) do
-                if __c:IsA("Tool") and tostring(__c.Name):lower() == "loveboard" then return true end
-            end
-        end
-        local __bp = __LP:FindFirstChild("Backpack")
-        if __bp then
-            for _, __c in ipairs(__bp:GetChildren()) do
-                if __c:IsA("Tool") and tostring(__c.Name):lower() == "loveboard" then return true end
-            end
-        end
-        return false
+        return __FindLoveboardTool() ~= nil
     end
 
-    local function __ShowToolOnHand()
-        if not __S.tool then return end
-        local __handle = __S.tool:FindFirstChild("Handle")
-        if not __handle then return end
-        if __S.toolOriginalTransparency == nil then
-            __S.toolOriginalTransparency = __handle.Transparency
+    local function __RPL()
+        if __rpd then
+            return true
         end
-        __handle.Transparency = 0
-        __handle.CanCollide = false
-        __handle.Massless = true
-        __handle.Size = __CFG.customBoardSize
+        local __Modules = __rp:FindFirstChild("Modules")
+        local __rm = __Modules and __Modules:FindFirstChild("Replion")
+        if not __rm then
+            return false
+        end
+        local __ok, __res = pcall(require, __rm)
+        if not __ok or type(__res) ~= "table" then
+            return false
+        end
+        __Client = __res.Client
+        if not __Client then
+            return false
+        end
+        local __dt = nil
         pcall(function()
-            if __handle:IsA("MeshPart") then
-                __handle.MeshSize = __CFG.meshSize
+            if __Client.WaitReplion then
+                __dt = __Client:WaitReplion("Data")
             end
         end)
-        __S.toolHandle = __handle
-        local function __applyGrip()
-            if not __S.tool then return end
-            local __pos = __CFG.handleOffsetPos
-            local __rot = __CFG.handleOffsetRot
-            __S.tool.Grip = CFrame.new(__pos.X, __pos.Y, __pos.Z)
-                * CFrame.Angles(math.rad(__rot.X), math.rad(__rot.Y), math.rad(__rot.Z))
-        end
-        __applyGrip()
-        __S.applyHandleGrip = __applyGrip
-    end
-
-    local function __HideToolOnHand()
-        if not __S.toolHandle then return end
-        __S.toolHandle.Transparency = 1
-    end
-
-    local __Teardown
-
-    local function __Setup()
-        local __char = __LP.Character
-        if not __char then return false end
-        local __hrp = __char:FindFirstChild("HumanoidRootPart")
-        local __hum = __char:FindFirstChildOfClass("Humanoid")
-        if not __hrp or not __hum then return false end
-        __S.hrp = __hrp; __S.hum = __hum
-        if __S.att then __S.att:Destroy() end
-        if __S.lv then __S.lv:Destroy() end
-        local __att = Instance.new("Attachment")
-        __att.Name = "HoverAtt"
-        __att.Parent = __hrp
-        local __lv = Instance.new("LinearVelocity")
-        __lv.Name = "HoverLV"
-        __lv.Attachment0 = __att
-        __lv.RelativeTo = Enum.ActuatorRelativeTo.World
-        __lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
-        __lv.MaxForce = 100000
-        __lv.VectorVelocity = Vector3.new(0, 0, 0)
-        __lv.Enabled = false
-        __lv.Parent = __hrp
-        __S.att = __att
-        __S.lv = __lv
-        local __rp = RaycastParams.new()
-        __rp.FilterType = Enum.RaycastFilterType.Exclude
-        __rp.RespectCanCollide = true
-        __S.rayParams = __rp
-        __RefreshFilter()
-        __S.autoRotateOrig = __hum.AutoRotate
-        pcall(function() __hum.AutoRotate = false end)
-        __S.active = true
-        __S.thrusters = 0
-        __S.heightVal = 0
-        __S.heightVel = 0
-        __S.grounded = false
-        __S.jumpRequested = false
-        __S.jumpActive = false
-        __S.jumpCooldownUntil = 0
-        __S.jumpVel = 0
-        __S.jumpPhase = 0
-        __S.initialized = false
-        __S.lastThrustDir = nil
-        __S.climbing = false
-        __S.climbVel = 0
-        __S.wallNormal = nil
-        __S.wallPart = nil
-        __S.wallTopY = nil
-        __S.wallGap = 0
-        __S.wallStuck = false
-        __S.wallLastTime = 0
-        __S.wallStickSince = 0
-        __S.wallSlideMag = 0
-        __S.boardOnHand = true
-        __S.boardFar = false
-        __S.mounting = false
-        __S.carryActive = false
-        __S.carryNextCheck = 0
-        __S.filterNextRefresh = 0
-        local _, __curYaw, _ = __hrp.CFrame:ToOrientation()
-        __S.currentYaw = __curYaw
-        __SetupSound()
-        __S.jumpConn = __UIS.JumpRequest:Connect(function()
-            if not __S.active then return end
-            if __S.boardOnHand then return end
-            if __S.boardFar then return end
-            if __S.jumpRequested then return end
-            if os.clock() < __S.jumpCooldownUntil then return end
-            __S.jumpRequested = true
-            __S.jumpActive = true
-            __S.jumpCooldownUntil = os.clock() + __CFG.jumpCooldown
-            __S.jumpPhase = 1
-            __S.heightVal = __CFG.jumpImpulse
-            __S.heightVel = 0
-            __S.jumpVel = __CFG.jumpImpulse
-        end)
-        local __tool = __FindLoveboardTool()
-        if __tool then
-            __S.tool = __tool
-            __ShowToolOnHand()
-            __S.toolConn = __tool.Unequipped:Connect(function()
-                if __S.active then __Teardown() end
-            end)
-            __S.toolRemovedConn = __char.ChildRemoved:Connect(function(__child)
-                if __child == __tool and __S.active then __Teardown() end
+        if not __dt then
+            pcall(function()
+                if __Client.GetReplion then
+                    __dt = __Client:GetReplion("Data")
+                end
             end)
         end
+        if not __dt then
+            return false
+        end
+        if not __AlreadyOwns(__CFG.nm) then
+            local __id = __GenerateRealisticId()
+            local __ok3 = pcall(function()
+                __dt:_set("NewInventory.Items.Weapon." .. __id, { Name = __CFG.nm, Id = __id, Equipped = false })
+            end)
+            if not __ok3 then
+                return false
+            end
+        end
+        __rpd = true
         return true
     end
 
-    __Teardown = function()
-        __S.active = false
-        __S.mounting = false
-        __S.boardOnHand = true
-        __S.boardFar = false
-        __S.mountToken = __S.mountToken + 1
-        __S.carryActive = false
-        __S.wallStuck = false
-        __S.wallNormal = nil
-        __S.wallPart = nil
-        __S.wallTopY = nil
-        __S.wallGap = 0
-        __S.wallSlideMag = 0
-        if __S.lv then __S.lv:Destroy(); __S.lv = nil end
-        if __S.att then __S.att:Destroy(); __S.att = nil end
-        if __S.jumpConn then pcall(function() __S.jumpConn:Disconnect() end); __S.jumpConn = nil end
-        if __S.toolConn then pcall(function() __S.toolConn:Disconnect() end); __S.toolConn = nil end
-        if __S.toolRemovedConn then pcall(function() __S.toolRemovedConn:Disconnect() end); __S.toolRemovedConn = nil end
-        if __S.hum then pcall(function() __S.hum.AutoRotate = __S.autoRotateOrig end) end
-        if __S.toolHandle then
-            pcall(function()
-                __S.toolHandle.Transparency = __S.toolOriginalTransparency or 0
-            end)
+    local function __GiveWeapon(weaponName)
+        if not __Client then
+            __RPL()
         end
-        __S.tool = nil
-        __S.toolHandle = nil
-        __S.toolOriginalTransparency = nil
-        __S.applyHandleGrip = nil
-        __FadeSoundOut()
-        __DestroyBoardVisual()
-        __S.initialized = false
-    end
-
-    local function __MountBoard()
-        if not __S.active then return end
-        if not __S.boardOnHand then return end
-        if __S.mounting then return end
-        __S.mounting = true
-        local __token = __S.mountToken + 1
-        __S.mountToken = __token
-        __HideToolOnHand()
-        __CreateBoardVisual()
-        __SetEffectsEnabled(true)
-        local __hrp = __S.hrp
-        if __hrp then
-            local __farCF = __hrp.CFrame * __CFG.farBoardOffset
-            local __board = __S.boardModel
-            if __board then __board.CFrame = __farCF end
+        if not __Client then
+            return nil
         end
-        task.delay(__CFG.mountDelay, function()
-            if not __S.active then return end
-            if __S.mountToken ~= __token then return end
-            __S.mounting = false
-            __S.boardOnHand = false
-            __S.boardFar = false
-            __SetEffectsEnabled(true)
-            __FadeSoundIn()
+        local __Shared = __rp:FindFirstChild("Shared")
+        local __WeaponsData = {}
+        local __w = __Shared and __Shared:FindFirstChild("Weapons")
+        if __w then
+            local __ok, __res = pcall(require, __w)
+            if __ok and type(__res) == "table" then
+                __WeaponsData = __res
+            end
+        end
+        local __weaponInfo = __WeaponsData[weaponName]
+        if not __weaponInfo then
+            return nil
+        end
+        local __existing = __FindLoveboardTool()
+        if __existing then
+            return __existing
+        end
+        local __ok2, __dataReplion = pcall(function()
+            return __Client:GetReplion("Data")
         end)
-    end
-
-    local function __Update(__dt)
-        if not __S.active then return end
-        local __char = __LP.Character
-        if not __char then __Teardown(); return end
-        local __hrp = __char:FindFirstChild("HumanoidRootPart")
-        if not __hrp then __Teardown(); return end
-        __S.hrp = __hrp
-        if not __S.hum or __S.hum.Parent ~= __char then
-            __S.hum = __char:FindFirstChildOfClass("Humanoid")
-            if __S.hum then pcall(function() __S.hum.AutoRotate = false end) end
+        if not __ok2 or not __dataReplion then
+            return nil
         end
-        if __S.tool then
-            local __bp = __LP:FindFirstChild("Backpack")
-            if __S.tool.Parent == __bp then __Teardown(); return end
-        end
-        if not __S.initialized then
-            __S.initialized = true
-            __S.heightVal = 0
-            __S.heightVel = 0
-            local _, __curYaw, _ = __hrp.CFrame:ToOrientation()
-            __S.currentYaw = __curYaw
-        end
-        local __now = os.clock()
-        if __now >= __S.filterNextRefresh then
-            __S.filterNextRefresh = __now + __CFG.filterRefreshEvery
-            __RefreshFilter()
-        end
-        if __now >= __S.carryNextCheck then
-            __S.carryNextCheck = __now + __CFG.carryCheckEvery
-            local __state, __reason = __CarryState(__char)
-            if __state ~= __S.carryActive then
-                __S.carryActive = __state
-                __S.carryReason = __reason
+        local __owns = __AlreadyOwns(weaponName)
+        if not __owns then
+            local __newId = __GenerateRealisticId()
+            local __newItem = { Name = weaponName, Id = __newId, Equipped = false }
+            local __ok3 = pcall(function()
+                __dataReplion:_set("NewInventory.Items.Weapon." .. __newId, __newItem)
+            end)
+            if not __ok3 then
+                return nil
             end
         end
-        local __board = __S.boardModel
-        if not __board or not __board.Parent then
-            __board = __CreateBoardVisual()
+        local __backpack = __lp:FindFirstChildOfClass("Backpack")
+        if not __backpack then
+            return nil
         end
-        local __mv = __GetMoveVector()
-        if __S.thrusters > 0 or __mv.Magnitude > 0 then
-            if __mv.Magnitude > 0 then
-                __S.thrusters = math.clamp(__S.thrusters + __CFG.thrusterGain, __CFG.thrusterMin, __CFG.thrusterMax)
-            else
-                __S.thrusters = math.clamp(__S.thrusters - __CFG.thrusterDecay, 0, __CFG.thrusterMax)
-            end
-        end
-        if __S.lv then
-            local __mass = __hrp.AssemblyMass
-            if __mass < 1 then __mass = 1 end
-            local __need = math.max(100000, __mass * __CFG.hoverMassFactor)
-            if math.abs(__S.lv.MaxForce - __need) > 1000 then
-                __S.lv.MaxForce = __need
-            end
-        end
-        local __origin = __hrp.Position
-        local __dir = Vector3.new(0, -__CFG.rayLength, 0)
-        local __result = __GroundRaycast(__origin, __dir, __S.rayParams)
-        local __hoverGoal = 0
-        __S.grounded = false
-        if __result then
-            local __dist = __result.Distance
-            __S.grounded = true
-            local __diff = __dist - __CFG.hoverHeight
-            local __curVy = __S.lv and __S.lv.VectorVelocity.Y or 0
-            local __raw = -__diff * __CFG.hoverForce - __curVy * __CFG.dampingFactor
-            __hoverGoal = math.clamp(__raw, -__CFG.maxHeightVel, __CFG.maxHeightVel)
-        else
-            __hoverGoal = -__CFG.maxHeightVel
-        end
-        if __S.jumpRequested then
-            if __S.jumpPhase == 1 then
-                __S.jumpVel = __S.jumpVel - __CFG.jumpRiseGravity * __dt
-                if __S.jumpVel < 0 then __S.jumpVel = 0 end
-                __S.heightVal = __S.jumpVel
-                __S.heightVel = __S.jumpVel
-                if __S.jumpVel <= 0 then
-                    __S.jumpPhase = 2
-                    __S.jumpVel = __CFG.jumpFallStartVel
-                end
-            elseif __S.jumpPhase == 2 then
-                __S.jumpVel = __S.jumpVel - __CFG.jumpFallGravity * __dt
-                __S.jumpVel = __S.jumpVel * (1 - __CFG.jumpFallDrag * __dt)
-                __S.heightVal = __S.jumpVel
-                __S.heightVel = __S.jumpVel
-                if __S.heightVal <= 0 then
-                    __S.heightVel = __S.jumpVel
-                    __S.heightVal = 0
-                    __S.jumpVel = 0
-                    __S.jumpRequested = false
-                    __S.jumpActive = false
-                    __S.jumpPhase = 0
+        local __toolName = __weaponInfo.ToolName or weaponName
+        local __toolStorage = __rp:FindFirstChild("exe_storage") and __rp.exe_storage:FindFirstChild("tools")
+        local __realTool = nil
+        if __toolStorage then
+            for _, __child in pairs(__toolStorage:GetChildren()) do
+                if __child:IsA("Tool") then
+                    local __ctn = __child:GetAttribute("ToolName")
+                    if __ctn == __toolName or __child.Name == __toolName or __child.Name:lower() == __toolName:lower() then
+                        __realTool = __child
+                        break
+                    end
                 end
             end
-        else
-            __S.jumpPhase = 0
-            __S.heightVal, __S.heightVel = __SpringStep(__hoverGoal, __S.heightVal, __S.heightVel, __dt, __CFG.springFreq, __CFG.springDamp)
-            __S.heightVal = math.clamp(__S.heightVal, -50, 49.5)
-        end
-        local __cam = workspace.CurrentCamera
-        local __lookFlat = Vector3.new(__cam.CFrame.LookVector.X, 0, __cam.CFrame.LookVector.Z).Unit
-        local __rightFlat = Vector3.new(__cam.CFrame.RightVector.X, 0, __cam.CFrame.RightVector.Z).Unit
-        local __thrustVec = __lookFlat * (-__mv.Z) + __rightFlat * __mv.X
-        if __thrustVec.Magnitude > 1 then __thrustVec = __thrustVec.Unit end
-        if __thrustVec.Magnitude > 0 then
-            __S.lastThrustDir = __thrustVec
-        else
-            __thrustVec = __S.lastThrustDir or Vector3.new(0, 0, 0)
-        end
-        if not __S.boardOnHand and not __S.boardFar and __thrustVec.Magnitude > 0.01 then
-            local __targetYaw = math.atan2(-__thrustVec.X, -__thrustVec.Z)
-            __RotateCharacter(__hrp, __targetYaw, __dt, __CFG.turnSpeed)
-        end
-        if __board then
-            if __S.boardOnHand then
-                __board.CFrame = CFrame.new(0, -500, 0)
-            elseif __S.boardFar then
-                __board.CFrame = __hrp.CFrame * __CFG.farBoardOffset
-            else
-                local __offset = CFrame.new(0, __CFG.boardOffsetY, 0) * CFrame.Angles(0, __CFG.boardRotationY, 0)
-                __board.CFrame = __hrp.CFrame * __offset
+            if not __realTool then
+                for _, __child in pairs(__toolStorage:GetChildren()) do
+                    if __child:IsA("Tool") and __child.Name:lower() == weaponName:lower() then
+                        __realTool = __child
+                        break
+                    end
+                end
             end
-            if __board.Size ~= __CFG.customBoardSize then
-                pcall(function() __board.Size = __CFG.customBoardSize end)
+        end
+        local __tool
+        if __realTool then
+            __tool = __realTool:Clone()
+            __tool.Parent = __backpack
+        else
+            __tool = Instance.new("Tool")
+            __tool.Name = weaponName
+            __tool.TextureId = __weaponInfo.Icon or ""
+            __tool.RequiresHandle = true
+            __tool.Parent = __backpack
+            __tool:SetAttribute("AdminTemp", true)
+            __tool:SetAttribute("OriginalWeapon", weaponName)
+            __AddWeaponTags(__tool, weaponName, __weaponInfo)
+            local __handle = Instance.new("MeshPart")
+            __handle.Name = "Handle"
+            __handle.Size = __CFG.bs
+            __handle.Transparency = 0
+            __handle.CanCollide = false
+            __handle.Material = __CFG.mt
+            __handle.Color = __CFG.cl
+            local __ok = pcall(function()
+                __handle.MeshContent = Content.fromUri(__CFG.mi)
+                __handle.TextureContent = Content.fromUri(__CFG.ti)
+            end)
+            if not __ok then
+                __handle.MeshId = __CFG.mi
+                __handle.TextureID = __CFG.ti
             end
             pcall(function()
-                if __board:IsA("MeshPart") and __board.MeshSize ~= __CFG.meshSize then
-                    __board.MeshSize = __CFG.meshSize
-                end
+                __handle.MeshSize = __CFG.ms
             end)
+            __handle.Parent = __tool
         end
-        if __S.boardOnHand or __S.boardFar then
-            if __S.lv then __S.lv.Enabled = false end
+        __AddWeaponTags(__tool, weaponName, __weaponInfo)
+        if not __tool:GetAttribute("AdminTemp") then
+            __tool:SetAttribute("AdminTemp", true)
+        end
+        if not __tool:GetAttribute("OriginalWeapon") then
+            __tool:SetAttribute("OriginalWeapon", weaponName)
+        end
+        return __tool
+    end
+
+    local function __ApplyToolAppearance(t)
+        if not t then
             return
         end
-        local __horizontalVelocity = __thrustVec * __S.thrusters
-        local __verticalExtra = 0
-        __S.climbing = false
-        local __hrpBottom = __hrp.Position.Y - __hrp.Size.Y * 0.5
-        local __moveDir = nil
-        if __thrustVec.Magnitude > 0.05 then
-            __moveDir = __thrustVec.Unit
+        local __h = t:FindFirstChild("Handle")
+        if not __h then
+            return
         end
-        local __wall = __ProbeWall(__hrp, __moveDir)
-        local __wallStuckNow = false
-        if __wall then
-            local __gap = __wall.topY - __hrpBottom
-            __S.wallGap = __gap
-            local __pressingAway = (__moveDir ~= nil) and (__moveDir:Dot(__wall.normal) > __CFG.wallPressMin)
-            local __inContact = __wall.distance <= __CFG.wallContactDist
-            if __pressingAway then __S.wallLastTime = 0 end
-            __wallStuckNow = __CFG.wallStickOn
-                and __inContact
-                and __gap > __CFG.wallMinStickGap
-                and __gap > __CFG.climbRange
-                and not __pressingAway
-            if __inContact then
-                local __into = __horizontalVelocity:Dot(__wall.normal)
-                if __into < 0 then
-                    __horizontalVelocity -= __wall.normal * __into
-                end
-                if __wallStuckNow then
-                    local __tang = __horizontalVelocity.Magnitude
-                    if __tang > __CFG.wallSlideMin then
-                        local __target = math.max(__tang, __CFG.wallSlideSpeed)
-                        if __target > __CFG.thrusterMax then __target = __CFG.thrusterMax end
-                        __horizontalVelocity = __horizontalVelocity.Unit * __target
-                    end
-                    __horizontalVelocity += __wall.normal * (-__CFG.wallStickForce)
-                end
-                if __gap > 0 and __gap <= __CFG.climbRange then
-                    __S.climbing = true
-                    __S.climbVel = math.min(__CFG.climbSpeed * __CFG.wallClimbBoost, __gap * 6)
-                    __verticalExtra = __S.climbVel
-                    __horizontalVelocity += __wall.normal * (-__CFG.wallStickForce * 0.6)
-                end
-            end
+        __h.Anchored = false
+        __h.CanCollide = false
+        __h.Massless = true
+        __h.Transparency = 0
+        __h.Size = __CFG.bs
+        if __h:IsA("MeshPart") then
+            pcall(function()
+                __h.MeshSize = __CFG.ms
+            end)
         end
-        if __wallStuckNow then
-            if not __S.wallStuck then __S.wallStickSince = __now end
-            __S.wallStuck = true
-            __S.wallNormal = __wall.normal
-            __S.wallPart = __wall.part
-            __S.wallTopY = __wall.topY
-            __S.wallLastTime = __now
-            if not __S.jumpActive then
-                __S.heightVal = 0
-                __S.heightVel = 0
-            end
-        else
-            __S.wallStuck = false
-            if not __wall then
-                __S.wallNormal = nil
-                __S.wallPart = nil
-                __S.wallGap = 0
-            end
-        end
-        local __finalVel = __horizontalVelocity + Vector3.new(0, __S.heightVal + __verticalExtra, 0)
-        if __S.lv then
-            __S.lv.Enabled = true
-            __S.lv.VectorVelocity = __finalVel
-        end
+        local __p, __r = __CFG.hp, __CFG.hr
+        t.Grip = CFrame.new(__p.X, __p.Y, __p.Z) * CFrame.Angles(math.rad(__r.X), math.rad(__r.Y), math.rad(__r.Z))
     end
 
-    __RunService.RenderStepped:Connect(function(__dt)
-        pcall(__Update, __dt)
+    local __wired = {}
+
+    local function __WireTool(tool)
+        if not tool or __wired[tool] then
+            return
+        end
+        __wired[tool] = true
+        __ApplyToolAppearance(tool)
+        __htl = tool
+        pcall(function()
+            tool.Activated:Connect(function()
+                if __IsRagdollBlocked() then
+                    if __drv then
+                        __DMT()
+                    end
+                    return
+                end
+                if __drv then
+                    __DMT()
+                    task.wait(0.05)
+                end
+                __MNT()
+            end)
+            tool.Unequipped:Connect(function()
+                if __comboActive then
+                    return
+                end
+                if __drv then
+                    __DMT()
+                end
+            end)
+            tool.Equipped:Connect(function()
+                __ApplyToolAppearance(tool)
+            end)
+        end)
+    end
+
+    local function __MKT()
+        local __bp = __lp:FindFirstChildOfClass("Backpack")
+        if not __bp then
+            return
+        end
+        local __t = __FindLoveboardTool()
+        if not __t then
+            __t = __GiveWeapon(__CFG.nm)
+        end
+        if not __t then
+            return
+        end
+        if __t.Parent ~= __bp then
+            __t.Parent = __bp
+        end
+        __WireTool(__t)
+    end
+
+    local function __TGL()
+        if __unableLock then
+            return
+        end
+        if __IsRagdollBlocked() then
+            if __drv then
+                __DMT()
+            end
+            return
+        end
+        if __drv then
+            __DMT()
+            return
+        end
+        local __ch = __lp.Character
+        local __hum = __ch and __ch:FindFirstChildOfClass("Humanoid")
+        local __tool = __FindLoveboardTool()
+        if __tool and __hum and __tool.Parent ~= __ch then
+            pcall(function()
+                __hum:EquipTool(__tool)
+            end)
+        end
+        __MNT()
+    end
+
+    __uis.InputBegan:Connect(function(ip, gp)
+        if gp then
+            return
+        end
+        if ip.KeyCode == Enum.KeyCode.Space then
+            __jumpHeld = true
+            __jumpLatch = os.clock() + 0.35
+        end
+        if ip.KeyCode == Enum.KeyCode.G then
+            __TGL()
+        end
     end)
 
-    _G.HoverSim = {
-        start = function() __Setup() end,
-        stop = function() __Teardown() end,
-        mount = __MountBoard,
-        move = __GetMoveVector,
-        cfg = __CFG,
-        carrying = function() return __S.carryActive, __S.carryReason end,
-        wall = function()
-            return __S.wallStuck, __S.wallGap, (__S.wallPart and tostring(__S.wallPart.Name)) or "khong"
-        end,
-        hover = function()
-            return __S.heightVal, __S.grounded, (__S.lv and __S.lv.VectorVelocity) or Vector3.new()
-        end,
-    }
-
-    do
-        local __Modules = __ReplicatedStorage:FindFirstChild("Modules")
-        local __Replion = {}
-        local __Client = nil
-        pcall(function()
-            local __m = __Modules and __Modules:FindFirstChild("Replion")
-            if __m then __Replion = require(__m) end
-            __Client = __Replion.Client
-        end)
-
-        local function __GenerateRealisticId()
-            local __chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-            local __out = {}
-            for __i = 1, 16 do
-                local __idx = math.random(1, #__chars)
-                __out[__i] = __chars:sub(__idx, __idx)
-            end
-            return table.concat(__out)
+    __uis.InputEnded:Connect(function(ip)
+        if ip.KeyCode == Enum.KeyCode.Space then
+            __jumpHeld = false
         end
+    end)
 
-        local function __AlreadyOwns(__weaponName)
-            if not __Client then return false end
-            local __ok, __data = pcall(function() return __Client:GetReplion("Data") end)
-            if not __ok or not __data then return false end
-            local __ok2, __inv = pcall(function() return __data:Get("NewInventory.Items") end)
-            if not __ok2 or not __inv then return false end
-            for _, __list in pairs(__inv) do
-                for _, __item in pairs(__list) do
-                    if __item and __item.Name == __weaponName then return true end
+    __uis.JumpRequest:Connect(function()
+        __jumpLatch = os.clock() + 0.35
+    end)
+
+    __rvs.Stepped:Connect(__CarryTick)
+
+    local function __ScanTools()
+        local __ch = __lp.Character
+        if __ch then
+            for _, __c in ipairs(__ch:GetChildren()) do
+                if __IsLoveboardTool(__c) then
+                    __WireTool(__c)
                 end
             end
-            return false
         end
-
-        local function __AddWeaponTags(__tool, __weaponName, __weaponInfo)
-            local __rawName = __weaponName
-            local __toolName = __weaponInfo.ToolName or __weaponName
-            local __variants = {
-                __rawName, __rawName:lower(), __rawName:gsub("%s+", ""), __rawName:gsub("%s+", ""):lower(),
-                __toolName, __toolName:lower(), __toolName:gsub("%s+", ""), __toolName:gsub("%s+", ""):lower(),
-            }
-            for _, __tag in ipairs(__variants) do
-                if __tag ~= "" then pcall(function() __CollectionService:AddTag(__tool, __tag) end) end
-            end
-        end
-
-        local function __GiveWeapon(__weaponName)
-            if not __Client then return false end
-            local __Shared = __ReplicatedStorage:FindFirstChild("Shared")
-            local __WeaponsData = {}
-            local __w = __Shared and __Shared:FindFirstChild("Weapons")
-            if __w then
-                local __ok, __res = pcall(require, __w)
-                if __ok and type(__res) == "table" then __WeaponsData = __res end
-            end
-            local __weaponInfo = __WeaponsData[__weaponName]
-            if not __weaponInfo then return false end
-            if __HasLoveboardToolNow() then return true end
-            local __ok2, __dataReplion = pcall(function() return __Client:GetReplion("Data") end)
-            if not __ok2 or not __dataReplion then return false end
-            local __owns = __AlreadyOwns(__weaponName)
-            if not __owns then
-                local __newId = __GenerateRealisticId()
-                local __newItem = { Name = __weaponName, Id = __newId, Equipped = false }
-                local __ok3 = pcall(function()
-                    __dataReplion:_set("NewInventory.Items.Weapon." .. __newId, __newItem)
-                end)
-                if not __ok3 then return false end
-            end
-            local __backpack = __LP:FindFirstChild("Backpack")
-            if not __backpack then return false end
-            local __toolName = __weaponInfo.ToolName or __weaponName
-            local __toolStorage = __ReplicatedStorage:FindFirstChild("exe_storage") and __ReplicatedStorage.exe_storage:FindFirstChild("tools")
-            local __realTool = nil
-            if __toolStorage then
-                for _, __child in pairs(__toolStorage:GetChildren()) do
-                    if __child:IsA("Tool") then
-                        local __ctn = __child:GetAttribute("ToolName")
-                        if __ctn == __toolName or __child.Name == __toolName or __child.Name:lower() == __toolName:lower() then
-                            __realTool = __child; break
-                        end
-                    end
-                end
-                if not __realTool then
-                    for _, __child in pairs(__toolStorage:GetChildren()) do
-                        if __child:IsA("Tool") and __child.Name:lower() == __weaponName:lower() then __realTool = __child; break end
-                    end
+        local __bp = __lp:FindFirstChild("Backpack")
+        if __bp then
+            for _, __c in ipairs(__bp:GetChildren()) do
+                if __IsLoveboardTool(__c) then
+                    __WireTool(__c)
                 end
             end
-            local __tool
-            if __realTool then
-                __tool = __realTool:Clone()
-                __tool.Parent = __backpack
+        end
+        if not __HasLoveboardToolNow() then
+            if not __Client then
+                task.spawn(__RPL)
             else
-                __tool = Instance.new("Tool")
-                __tool.Name = __weaponName
-                __tool.TextureId = __weaponInfo.Icon or ""
-                __tool.RequiresHandle = true
-                __tool.Parent = __backpack
-                __tool:SetAttribute("AdminTemp", true)
-                __tool:SetAttribute("OriginalWeapon", __weaponName)
-                __AddWeaponTags(__tool, __weaponName, __weaponInfo)
-                local __handle = Instance.new("MeshPart")
-                __handle.Name = "Handle"
-                __handle.Size = __CFG.customBoardSize
-                __handle.Transparency = 0
-                __handle.CanCollide = false
-                __handle.Material = Enum.Material.Plastic
-                __handle.Color = Color3.fromRGB(163, 162, 165)
-                local __ok = pcall(function()
-                    __handle.MeshContent = Content.fromUri(__CFG.loveboardMeshUri)
-                    __handle.TextureContent = Content.fromUri(__CFG.loveboardTextureUri)
-                end)
-                if not __ok then
-                    __handle.MeshId = __CFG.loveboardMeshUri
-                    __handle.TextureID = __CFG.loveboardTextureUri
-                end
-                pcall(function() __handle.MeshSize = __CFG.meshSize end)
-                __handle.Parent = __tool
+                __GiveWeapon(__CFG.nm)
             end
-            __AddWeaponTags(__tool, __weaponName, __weaponInfo)
-            if not __tool:GetAttribute("AdminTemp") then __tool:SetAttribute("AdminTemp", true) end
-            if not __tool:GetAttribute("OriginalWeapon") then __tool:SetAttribute("OriginalWeapon", __weaponName) end
-            return true
-        end
-
-        local __wired = {}
-
-        local function __IsLoveboard(__tool)
-            if not __tool or not __tool:IsA("Tool") then return false end
-            local __nm = tostring(__tool.Name):lower()
-            if __nm == "loveboard" then return true end
-            local __orig = __tool:GetAttribute("OriginalWeapon")
-            if __orig and tostring(__orig):lower() == "loveboard" then return true end
-            return false
-        end
-
-        local function __WireTool(__tool)
-            if not __tool or __wired[__tool] then return end
-            __wired[__tool] = true
-            if not __S.tool then
-                __S.tool = __tool
-                __ShowToolOnHand()
-            end
-            pcall(function()
-                __tool.Activated:Connect(function()
-                    if __S.active and not __S.boardOnHand then
-                        _G.HoverSim.stop()
-                    else
-                        if not __S.active then
-                            _G.HoverSim.start()
-                            task.wait(0.05)
-                        end
-                        _G.HoverSim.mount()
-                    end
-                end)
-                __tool.Unequipped:Connect(function()
-                    if __S.active then _G.HoverSim.stop() end
-                end)
-            end)
-        end
-
-        local function __Scan()
-            pcall(function()
-                local __char = __LP.Character
-                if __char then
-                    for _, __ch in ipairs(__char:GetChildren()) do
-                        if __IsLoveboard(__ch) then
-                            __WireTool(__ch)
-                            if not __S.tool then
-                                __S.tool = __ch
-                                __ShowToolOnHand()
-                            end
-                        end
-                    end
-                end
-                local __bp = __LP:FindFirstChild("Backpack")
-                if __bp then
-                    for _, __ch in ipairs(__bp:GetChildren()) do
-                        if __IsLoveboard(__ch) then
-                            __WireTool(__ch)
-                            if not __S.tool then
-                                __S.tool = __ch
-                                __ShowToolOnHand()
-                            end
-                        end
-                    end
-                end
-                if not __HasLoveboardToolNow() and __Client then
-                    pcall(function() _G.HoverSim.giveLoveboard() end)
-                end
-            end)
-        end
-
-        task.spawn(function()
-            while true do
-                __Scan()
-                task.wait(0.25)
-            end
-        end)
-
-        __LP.CharacterAdded:Connect(function()
-            __wired = {}
-            task.wait(0.3)
-            __Scan()
-        end)
-
-        _G.HoverSim.giveLoveboard = function()
-            return __GiveWeapon("Loveboard")
         end
     end
 
     task.spawn(function()
-        for __attempt = 1, 20 do
-            pcall(function()
-                _G.HoverSim.giveLoveboard()
-            end)
+        while true do
+            __ScanTools()
             task.wait(0.25)
-            if __HasLoveboardToolNow() then break end
         end
     end)
+
+    local function __RST()
+        __unableLock = false
+        __mounting = false
+        __hideUntil = 0
+        __revealed = false
+        __DMT()
+        __wired = {}
+        __jumpHeld = false
+        __jumpLatch = 0
+        task.wait(0.5)
+        __BindHum(__lp.Character)
+        __MKT()
+        if not __rpd then
+            task.spawn(__RPL)
+        end
+    end
+
+    __lp.CharacterAdded:Connect(__RST)
+
+    if __lp.Character then
+        task.spawn(__RST)
+    end
+
+    __lp.CharacterRemoving:Connect(function()
+        __DMT()
+        if __humConn then
+            __humConn:Disconnect()
+            __humConn = nil
+        end
+    end)
+
+    task.spawn(function()
+        while task.wait(3) do
+            if not __htl or not __htl.Parent then
+                __MKT()
+            end
+            if not __rpd then
+                task.spawn(__RPL)
+            end
+        end
+    end)
+
+    _G.LoveboardCombo = {
+        begin = function()
+            __comboActive = true
+        end,
+        ["end"] = function()
+            __comboActive = false
+        end,
+        isActive = function()
+            return __comboActive
+        end,
+    }
 end
 
 local loveboardLoaded = false
