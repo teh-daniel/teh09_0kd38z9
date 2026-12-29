@@ -218,6 +218,8 @@ local function RunLoveboard()
     local __jumpQueued = false
     local __jumpQueueTime = 0
     local __lastJumpFire = 0
+    local __toolActivated = false
+    local __animMounted = false
 
     local function __NSQ(points)
         local __kps = {}
@@ -1157,6 +1159,7 @@ local function RunLoveboard()
         __revealed = false
         __mounting = false
         __mountToken = __mountToken + 1
+        __animMounted = false
         __StopBoardAnims()
         __SetToolHidden(false)
         __SOF()
