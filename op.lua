@@ -218,8 +218,8 @@ local function RunLoveboard()
     local __jumpQueued = false
     local __jumpQueueTime = 0
     local __lastJumpFire = 0
-    local __toolActivated = false
-    local __animMounted = false
+    local __gameHB = nil
+    local __SetBoardConn = nil
 
     local function __NSQ(points)
         local __kps = {}
@@ -520,7 +520,7 @@ local function RunLoveboard()
     end
 
     local function __VCP()
-        if not __drv then
+        if not __gameHB then
             return
         end
         local __ch = __lp.Character
@@ -714,10 +714,10 @@ local function RunLoveboard()
     end
 
     local function __AddToRaycastFilter(inst)
-        if not (__drv and __drv.hoverboard and __drv.hoverboard._raycastParams) then
+        if not __gameHB or not __gameHB._raycastParams then
             return
         end
-        local __filter = __drv.hoverboard._raycastParams.FilterDescendantsInstances
+        local __filter = __gameHB._raycastParams.FilterDescendantsInstances
         if type(__filter) ~= "table" then
             return
         end
@@ -730,7 +730,7 @@ local function RunLoveboard()
     end
 
     local function __RefreshRaycastFilter()
-        if not (__drv and __drv.hoverboard and __drv.hoverboard._raycastParams) then
+        if not __gameHB or not __gameHB._raycastParams then
             return
         end
         for _, __p in ipairs(__pl:GetPlayers()) do
@@ -948,75 +948,7 @@ local function RunLoveboard()
                 return true
             end
         end
-        if __drv and __drv.hoverboard then
-            local __hb = __drv.hoverboard
-            if __hb._blocked == true or __hb._disabled == true or __hb._canUse == false then
-                return true
-            end
-        end
         return false
-    end
-
-    local function __JumpDown()
-        if __jumpHeld or os.clock() < __jumpLatch then
-            return true
-        end
-        local __ch = __lp.Character
-        local __hum = __ch and __ch:FindFirstChildOfClass("Humanoid")
-        if __hum and __hum.Jump then
-            return true
-        end
-        if __uis:IsKeyDown(Enum.KeyCode.Space) or __uis:IsKeyDown(Enum.KeyCode.ButtonA) then
-            return true
-        end
-        return false
-    end
-
-    local function __BindHum(ch)
-        if __humConn then
-            __humConn:Disconnect()
-            __humConn = nil
-        end
-        if not ch then
-            return
-        end
-        local __hum = ch:FindFirstChildOfClass("Humanoid")
-        if not __hum then
-            return
-        end
-        __humConn = __hum:GetPropertyChangedSignal("Jump"):Connect(function()
-            if __hum.Jump then
-                __jumpLatch = os.clock() + 0.5
-                if __drv and __drv.hoverboard then
-                    local __hb = __drv.hoverboard
-                    local __now = os.clock()
-                    if __now - __lastJumpFire >= 0.03 then
-                        __lastJumpFire = __now
-                        __hb._jumpRequested = true
-                        __hb._jumpCooldown = false
-                        __jumpAt = __now
-                        __boostOn = false
-                        __jumpQueued = true
-                        __jumpQueueTime = __now
-                    end
-                end
-            end
-        end)
-    end
-
-    local function __TriggerJump(hb, now)
-        hb._jumpRequested = true
-        hb._jumpCooldown = false
-        __jumpAt = now
-        __boostOn = false
-        __jumpQueued = true
-        __jumpQueueTime = now
-        task.delay(0.2, function()
-            if __drv and __drv.hoverboard == hb then
-                hb._jumpRequested = false
-                __jumpQueued = false
-            end
-        end)
     end
 
     local function __StopBoardAnims()
@@ -1130,23 +1062,14 @@ local function RunLoveboard()
     end
 
     local function __RevealBoard()
-        if not __drv or not __cur or __revealed then
+        if not __gameHB then
             return
         end
-        __revealed = true
-        __cur.Transparency = 0
-        __EFX(__cur)
-        if __LoveboardRide and type(__LoveboardRide) == "table" and type(__LoveboardRide.StartBoardEffects) == "function" then
-            local __holder = Instance.new("Folder")
-            __holder.Name = "LoveboardBaseModel"
-            __holder.Parent = workspace
-            __cur.Parent = __holder
-            local __ok, __list = pcall(__LoveboardRide.StartBoardEffects, __holder, __CFG.sk)
-            if __ok and type(__list) == "table" then
-                __realFx = __list
-            end
+        if __gameHB:IsA("BasePart") then
+            __gameHB.Transparency = 0
         end
-        __SetupBoardAnims(__cur)
+        pcall(__EFX, __gameHB)
+        __SetupBoardAnims(__gameHB)
         __SetToolHidden(true)
         local __ch = __lp.Character
         if __ch then
@@ -1159,7 +1082,6 @@ local function RunLoveboard()
         __revealed = false
         __mounting = false
         __mountToken = __mountToken + 1
-        __animMounted = false
         __StopBoardAnims()
         __SetToolHidden(false)
         __SOF()
@@ -1167,80 +1089,39 @@ local function RunLoveboard()
             __capc:Disconnect()
             __capc = nil
         end
-        if __drv then
-            pcall(function()
-                __drv:dismount()
-            end)
-            __drv = nil
-        end
-        if __wld then
-            __wld:Destroy()
-            __wld = nil
-        end
         if __realFx then
             for _, __fx in ipairs(__realFx) do
                 pcall(function() __fx:Destroy() end)
             end
             __realFx = nil
         end
-        if __cur then
-            pcall(function() __cs:RemoveTag(__cur, "LoveboardBoard") end)
-            local __p = __cur.Parent
-            __cur:Destroy()
-            if __p and __p.Name == "LoveboardBaseModel" then
-                __p:Destroy()
-            end
-            __cur = nil
+        __gameHB = nil
+        __drv = nil
+        __cur = nil
+        if __wld then
+            __wld:Destroy()
+            __wld = nil
         end
         __carryOn = false
         __RelAllCarry()
         __boostOn = false
         __jumpQueued = false
-        local __ch = __lp.Character
-        if __ch then
-            local __hum = __ch:FindFirstChildOfClass("Humanoid")
-            if __hum then
-                __hum.PlatformStand = false
-                pcall(function()
-                    __hum:ChangeState(Enum.HumanoidStateType.Freefall)
-                end)
-            end
-            local __hrp = __ch:FindFirstChild("HumanoidRootPart")
-            if __hrp then
-                local __v = __hrp.AssemblyLinearVelocity
-                __hrp.AssemblyLinearVelocity = Vector3.new(math.clamp(__v.X, -18, 18), math.clamp(__v.Y, -60, 6), math.clamp(__v.Z, -18, 18))
-            end
-        end
     end
 
     local function __CarryTick()
-        if __drv and __hideUntil > 0 and os.clock() >= __hideUntil then
-            __hideUntil = 0
-            __RevealBoard()
-        end
-        if __drv and __IsLoveboardBlockedByMap() then
+        if __gameHB and __IsLoveboardBlockedByMap() then
             __unableLock = true
             __DMT()
             return
         end
-        if __drv and __IsRagdollBlocked() then
+        if __gameHB and __IsRagdollBlocked() then
             __DMT()
             return
         end
-        if not __drv then
+        if not __gameHB then
             __carryOn = false
             __RelAllCarry()
             return
-        end
-        if __hideUntil > 0 and __drv.hoverboard then
-            local __hb = __drv.hoverboard
-            local __bv = __hb._bodyVelocity
-            if __bv and __bv.Parent then
-                local __curV = __bv.Velocity
-                __bv.Velocity = Vector3.new(__curV.X, math.min(0, __curV.Y), __curV.Z)
-            end
-            __hb._heightVal = 0
-            __hb._heightVel = 0
         end
         local __nowA = os.clock()
         if __nowA >= __animCheckNext then
@@ -1272,137 +1153,6 @@ local function RunLoveboard()
                 __RelCarry(__oc)
             end
         end
-        local __hb = __drv.hoverboard
-        if not __hb then
-            return
-        end
-        local __ch = __lp.Character
-        local __hrp = __ch and __ch:FindFirstChild("HumanoidRootPart")
-        if not __hrp then
-            return
-        end
-        local __nowJ = os.clock()
-        if __JumpDown() and not __hb._jumpRequested then
-            if __nowJ - __lastJumpFire >= 0.03 then
-                __lastJumpFire = __nowJ
-                __TriggerJump(__hb, __nowJ)
-            end
-        end
-        if __jumpQueued and __nowJ - __jumpQueueTime > 0.22 then
-            __jumpQueued = false
-            __hb._jumpRequested = false
-        end
-        if not __hb._jumpRequested then
-            __boostOn = false
-            return
-        end
-        local __bv = __hb._bodyVelocity
-        if not __bv or not __bv.Parent then
-            return
-        end
-        local __vy = __hrp.AssemblyLinearVelocity.Y
-        if not __boostOn and __nowJ > __jumpAt + 0.08 and __vy < 10 then
-            __boostOn = true
-        end
-        if __boostOn then
-            local __tv = __bv.Velocity
-            local __ny = math.min(45, math.max(__tv.Y, __vy) + 3.5)
-            if __ny > __tv.Y then
-                __bv.Velocity = Vector3.new(__tv.X, __ny, __tv.Z)
-            end
-        end
-    end
-
-    local function __DoMount()
-        if not __hbc then
-            return
-        end
-        if __drv then
-            __DMT()
-            task.wait(0.05)
-        end
-        if __IsRagdollBlocked() then
-            return
-        end
-        if __IsLoveboardBlockedByMap() then
-            __unableLock = true
-            return
-        end
-        local __ch = __lp.Character
-        if not __ch then
-            return
-        end
-        local __hrp = __ch:FindFirstChild("HumanoidRootPart")
-        if not __hrp then
-            return
-        end
-        if not __bmd then
-            __bmd = __GMD()
-        end
-        if type(__hbc.canUse) == "function" then
-            local __ok, __can = pcall(__hbc.canUse, __hbc, __bmd)
-            if __ok and __can == false then
-                __unableLock = true
-                return
-            end
-        end
-        if type(__hbc.CanUse) == "function" then
-            local __ok, __can = pcall(__hbc.CanUse, __hbc, __bmd)
-            if __ok and __can == false then
-                __unableLock = true
-                return
-            end
-        end
-        if not __hrp:FindFirstChildOfClass("Attachment") then
-            local __a = Instance.new("Attachment")
-            __a.Name = "RootAttachment"
-            __a.Parent = __hrp
-        end
-        local __b = __bmd:Clone()
-        __b.Name = "Base"
-        __b.Anchored = false
-        __b.CanCollide = false
-        __b.Massless = true
-        __b.Parent = workspace
-        __b.CFrame = __hrp.CFrame * CFrame.new(__CFG.lx, __CFG.oy, __CFG.lz or 0) * CFrame.Angles(0, __CFG.ry, 0)
-        __b.Transparency = 1
-        local __w = Instance.new("WeldConstraint")
-        __w.Part0 = __b
-        __w.Part1 = __hrp
-        __w.Parent = __b
-        local __c = __hbc.new(__b)
-        __c:Init(__b)
-        __drv = __c
-        __cur = __b
-        __wld = __w
-        if __drv and __drv.hoverboard and __drv.hoverboard._bodyVelocity then
-            __drv.hoverboard._bodyVelocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
-        end
-        __RefreshRaycastFilter()
-        if not __capc then
-            __capc = __rvs.RenderStepped:Connect(__VCP)
-        end
-        __hideUntil = os.clock() + __CFG.mountDelay
-    end
-
-    local function __MNT()
-        if __mounting or not __hbc then
-            return
-        end
-        if __drv then
-            __DMT()
-            task.wait(0.05)
-        end
-        if __IsRagdollBlocked() then
-            return
-        end
-        if __IsLoveboardBlockedByMap() then
-            __unableLock = true
-            return
-        end
-        __mounting = true
-        __DoMount()
-        __mounting = false
     end
 
     local function __GenerateRealisticId()
@@ -1674,6 +1424,49 @@ local function RunLoveboard()
         t.Grip = CFrame.new(__p.X, __p.Y, __p.Z) * CFrame.Angles(math.rad(__r.X), math.rad(__r.Y), math.rad(__r.Z))
     end
 
+    local function __HookSetBoard()
+        if __SetBoardConn then
+            __SetBoardConn:Disconnect()
+            __SetBoardConn = nil
+        end
+        local __Net = __rp.Modules:FindFirstChild("Net")
+        if not __Net then
+            return
+        end
+        local __ok, __net = pcall(require, __Net)
+        if not __ok or type(__net) ~= "table" then
+            return
+        end
+        local __ok2, __ev = pcall(function()
+            return __net:RemoteEvent("SetBoard")
+        end)
+        if not __ok2 or not __ev then
+            return
+        end
+        __SetBoardConn = __ev.OnClientEvent:Connect(function(board)
+            if board then
+                __gameHB = board
+                __cur = board
+                __drv = { hoverboard = board, CurrentlyDriving = true }
+                __revealed = true
+                if board:IsA("BasePart") then
+                    board.Transparency = 0
+                end
+                task.delay(0.05, function()
+                    if __gameHB == board then
+                        __RevealBoard()
+                        if not __capc then
+                            __capc = __rvs.RenderStepped:Connect(__VCP)
+                        end
+                        __RefreshRaycastFilter()
+                    end
+                end)
+            else
+                __DMT()
+            end
+        end)
+    end
+
     local __wired = {}
 
     local function __WireTool(tool)
@@ -1685,23 +1478,14 @@ local function RunLoveboard()
         __htl = tool
         pcall(function()
             tool.Activated:Connect(function()
-                if __IsRagdollBlocked() then
-                    if __drv then
-                        __DMT()
-                    end
-                    return
+                task.wait(0.1)
+                if not __SetBoardConn then
+                    __HookSetBoard()
                 end
-                if __drv then
-                    __DMT()
-                    task.wait(0.05)
-                end
-                __MNT()
             end)
             tool.Unequipped:Connect(function()
-                if __comboActive then
-                    return
-                end
-                if __drv then
+                task.wait(0.3)
+                if not __comboActive and not __gameHB then
                     __DMT()
                 end
             end)
@@ -1734,72 +1518,33 @@ local function RunLoveboard()
             return
         end
         if __IsRagdollBlocked() then
-            if __drv then
+            if __gameHB then
                 __DMT()
             end
-            return
-        end
-        if __drv then
-            __DMT()
             return
         end
         local __ch = __lp.Character
         local __hum = __ch and __ch:FindFirstChildOfClass("Humanoid")
         local __tool = __FindLoveboardTool()
-        if __tool and __hum and __tool.Parent ~= __ch then
+        if __tool and __hum then
+            if __tool.Parent ~= __ch then
+                pcall(function()
+                    __hum:EquipTool(__tool)
+                end)
+                task.wait(0.1)
+            end
             pcall(function()
-                __hum:EquipTool(__tool)
+                __tool:Activate()
             end)
         end
-        __MNT()
     end
 
     __uis.InputBegan:Connect(function(ip, gp)
         if gp then
             return
         end
-        if ip.KeyCode == Enum.KeyCode.Space or ip.KeyCode == Enum.KeyCode.ButtonA then
-            __jumpHeld = true
-            __jumpLatch = os.clock() + 0.5
-            if __drv and __drv.hoverboard then
-                local __hb = __drv.hoverboard
-                local __now = os.clock()
-                if __now - __lastJumpFire >= 0.03 then
-                    __lastJumpFire = __now
-                    __hb._jumpRequested = true
-                    __hb._jumpCooldown = false
-                    __jumpAt = __now
-                    __boostOn = false
-                    __jumpQueued = true
-                    __jumpQueueTime = __now
-                end
-            end
-        end
         if ip.KeyCode == Enum.KeyCode.G then
             __TGL()
-        end
-    end)
-
-    __uis.InputEnded:Connect(function(ip)
-        if ip.KeyCode == Enum.KeyCode.Space or ip.KeyCode == Enum.KeyCode.ButtonA then
-            __jumpHeld = false
-        end
-    end)
-
-    __uis.JumpRequest:Connect(function()
-        __jumpLatch = os.clock() + 0.5
-        if __drv and __drv.hoverboard then
-            local __hb = __drv.hoverboard
-            local __now = os.clock()
-            if __now - __lastJumpFire >= 0.03 then
-                __lastJumpFire = __now
-                __hb._jumpRequested = true
-                __hb._jumpCooldown = false
-                __jumpAt = __now
-                __boostOn = false
-                __jumpQueued = true
-                __jumpQueueTime = __now
-            end
         end
     end)
 
@@ -1849,8 +1594,8 @@ local function RunLoveboard()
         __jumpHeld = false
         __jumpLatch = 0
         task.wait(0.5)
-        __BindHum(__lp.Character)
         __MKT()
+        __HookSetBoard()
         if not __rpd then
             task.spawn(__RPL)
         end
