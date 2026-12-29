@@ -123,6 +123,127 @@ local function StartShimmer()
 end
 StartShimmer()
 
+local function InstallBoardSpy()
+    if _G.__LBSpyActive then
+        return
+    end
+    _G.__LBSpyActive = true
+
+    local Players = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local UserInputService = game:GetService("UserInputService")
+    local lp = Players.LocalPlayer
+
+    local original
+    local enabled = true
+    local allowed = { GetBoard = true, SetBoard = true }
+    local seen = {}
+    local lastLog = 0
+
+    local function logRemote(remote, method, args)
+        if not enabled then return end
+        local now = os.clock()
+        if now - lastLog < 0.01 then return end
+        lastLog = now
+        local name = remote.Name
+        if not allowed[name] then return end
+        local info = {}
+        pcall(function()
+            for i, v in ipairs(args) do
+                if typeof(v) == "Instance" then
+                    info[i] = v:GetFullName()
+                elseif typeof(v) == "string" or typeof(v) == "number" or typeof(v) == "boolean" then
+                    info[i] = tostring(v)
+                else
+                    info[i] = typeof(v)
+                end
+            end
+        end)
+        local key = name .. ":" .. method
+        seen[key] = (seen[key] or 0) + 1
+        if seen[key] <= 5 then
+            print(("[LBSpy] %s:%s(%s)"):format(name, method, table.concat(info, ", ")))
+        end
+    end
+
+    local function hookNamecall(...)
+        local remote = ...
+        if typeof(remote) == "Instance" then
+            local method = getnamecallmethod()
+            if method == "FireServer" or method == "InvokeServer" then
+                if allowed[remote.Name] then
+                    local args = { select(2, ...) }
+                    task.spawn(logRemote, remote, method, args)
+                end
+            end
+        end
+        return original(...)
+    end
+
+    local remoteEvent = Instance.new("RemoteEvent")
+    local remoteFunction = Instance.new("RemoteFunction")
+    local originalFire = remoteEvent.FireServer
+    local originalInvoke = remoteFunction.InvokeServer
+
+    local function hookFireServer(...)
+        local remote = ...
+        if typeof(remote) == "Instance" and allowed[remote.Name] then
+            local args = { select(2, ...) }
+            task.spawn(logRemote, remote, "FireServer", args)
+        end
+        return originalFire(...)
+    end
+
+    local function hookInvokeServer(...)
+        local remote = ...
+        if typeof(remote) == "Instance" and allowed[remote.Name] then
+            local args = { select(2, ...) }
+            task.spawn(logRemote, remote, "InvokeServer", args)
+        end
+        return originalInvoke(...)
+    end
+
+    if hookmetamethod then
+        original = hookmetamethod(game, "__namecall", hookNamecall)
+    else
+        local mt = getrawmetatable(game)
+        setreadonly(mt, false)
+        original = mt.__namecall
+        mt.__namecall = newcclosure(hookNamecall)
+        setreadonly(mt, true)
+    end
+
+    hookfunction(remoteEvent.FireServer, newcclosure(hookFireServer))
+    hookfunction(remoteFunction.InvokeServer, newcclosure(hookInvokeServer))
+
+    UserInputService.InputBegan:Connect(function(ip, gp)
+        if gp then return end
+        if ip.KeyCode == Enum.KeyCode.F9 then
+            enabled = not enabled
+            print("[LBSpy] " .. (enabled and "ON" or "OFF"))
+        end
+    end)
+
+    task.spawn(function()
+        local Net = ReplicatedStorage:FindFirstChild("Modules")
+        Net = Net and Net:FindFirstChild("Net")
+        if not Net then return end
+        local ok, net = pcall(require, Net)
+        if not ok or type(net) ~= "table" then return end
+        local ok2, ev = pcall(function()
+            return net:RemoteEvent("SetBoard")
+        end)
+        if not ok2 or not ev then return end
+        ev.OnClientEvent:Connect(function(board)
+            if board then
+                print("[LBSpy] SetBoard -> " .. (typeof(board) == "Instance" and board:GetFullName() or tostring(board)))
+            else
+                print("[LBSpy] SetBoard -> nil")
+            end
+        end)
+    end)
+end
+
 local function RunLoveboard()
     local rp = game:GetService("ReplicatedStorage")
     local cs = game:GetService("CollectionService")
@@ -1076,6 +1197,7 @@ OpLoveBtn.MouseButton1Click:Connect(function()
     OpStatus.Text = "Đang nhận Loveboard..."
     OpStatus.TextColor3 = tOp.accent
     task.spawn(function()
+        InstallBoardSpy()
         local ok, err = pcall(RunLoveboard)
         if ok then
             OpStatus.Text = "Đã nhận Loveboard"
