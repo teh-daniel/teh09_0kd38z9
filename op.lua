@@ -215,6 +215,9 @@ local function RunLoveboard()
     local __revealed = false
     local __Client = nil
     local __comboActive = false
+    local __jumpQueued = false
+    local __jumpQueueTime = 0
+    local __lastJumpFire = 0
 
     local function __NSQ(points)
         local __kps = {}
@@ -981,24 +984,35 @@ local function RunLoveboard()
         end
         __humConn = __hum:GetPropertyChangedSignal("Jump"):Connect(function()
             if __hum.Jump then
-                __jumpLatch = os.clock() + 0.35
+                __jumpLatch = os.clock() + 0.5
+                if __drv and __drv.hoverboard then
+                    local __hb = __drv.hoverboard
+                    local __now = os.clock()
+                    if __now - __lastJumpFire >= 0.03 then
+                        __lastJumpFire = __now
+                        __hb._jumpRequested = true
+                        __hb._jumpCooldown = false
+                        __jumpAt = __now
+                        __boostOn = false
+                        __jumpQueued = true
+                        __jumpQueueTime = __now
+                    end
+                end
             end
         end)
     end
 
     local function __TriggerJump(hb, now)
         hb._jumpRequested = true
-        hb._jumpCooldown = true
+        hb._jumpCooldown = false
         __jumpAt = now
         __boostOn = false
-        task.delay(0.3, function()
+        __jumpQueued = true
+        __jumpQueueTime = now
+        task.delay(0.2, function()
             if __drv and __drv.hoverboard == hb then
                 hb._jumpRequested = false
-            end
-        end)
-        task.delay(1.5, function()
-            if __drv and __drv.hoverboard == hb then
-                hb._jumpCooldown = false
+                __jumpQueued = false
             end
         end)
     end
@@ -1178,6 +1192,7 @@ local function RunLoveboard()
         __carryOn = false
         __RelAllCarry()
         __boostOn = false
+        __jumpQueued = false
         local __ch = __lp.Character
         if __ch then
             local __hum = __ch:FindFirstChildOfClass("Humanoid")
@@ -1263,8 +1278,16 @@ local function RunLoveboard()
         if not __hrp then
             return
         end
-        if __JumpDown() and not __hb._jumpRequested and not __hb._jumpCooldown then
-            __TriggerJump(__hb, __now)
+        local __nowJ = os.clock()
+        if __JumpDown() and not __hb._jumpRequested then
+            if __nowJ - __lastJumpFire >= 0.03 then
+                __lastJumpFire = __nowJ
+                __TriggerJump(__hb, __nowJ)
+            end
+        end
+        if __jumpQueued and __nowJ - __jumpQueueTime > 0.22 then
+            __jumpQueued = false
+            __hb._jumpRequested = false
         end
         if not __hb._jumpRequested then
             __boostOn = false
@@ -1275,12 +1298,12 @@ local function RunLoveboard()
             return
         end
         local __vy = __hrp.AssemblyLinearVelocity.Y
-        if not __boostOn and __now > __jumpAt + 0.12 and __vy < 10 then
+        if not __boostOn and __nowJ > __jumpAt + 0.08 and __vy < 10 then
             __boostOn = true
         end
         if __boostOn then
             local __tv = __bv.Velocity
-            local __ny = math.min(45, math.max(__tv.Y, __vy) + 3.2)
+            local __ny = math.min(45, math.max(__tv.Y, __vy) + 3.5)
             if __ny > __tv.Y then
                 __bv.Velocity = Vector3.new(__tv.X, __ny, __tv.Z)
             end
@@ -1732,9 +1755,22 @@ local function RunLoveboard()
         if gp then
             return
         end
-        if ip.KeyCode == Enum.KeyCode.Space then
+        if ip.KeyCode == Enum.KeyCode.Space or ip.KeyCode == Enum.KeyCode.ButtonA then
             __jumpHeld = true
-            __jumpLatch = os.clock() + 0.35
+            __jumpLatch = os.clock() + 0.5
+            if __drv and __drv.hoverboard then
+                local __hb = __drv.hoverboard
+                local __now = os.clock()
+                if __now - __lastJumpFire >= 0.03 then
+                    __lastJumpFire = __now
+                    __hb._jumpRequested = true
+                    __hb._jumpCooldown = false
+                    __jumpAt = __now
+                    __boostOn = false
+                    __jumpQueued = true
+                    __jumpQueueTime = __now
+                end
+            end
         end
         if ip.KeyCode == Enum.KeyCode.G then
             __TGL()
@@ -1742,13 +1778,26 @@ local function RunLoveboard()
     end)
 
     __uis.InputEnded:Connect(function(ip)
-        if ip.KeyCode == Enum.KeyCode.Space then
+        if ip.KeyCode == Enum.KeyCode.Space or ip.KeyCode == Enum.KeyCode.ButtonA then
             __jumpHeld = false
         end
     end)
 
     __uis.JumpRequest:Connect(function()
-        __jumpLatch = os.clock() + 0.35
+        __jumpLatch = os.clock() + 0.5
+        if __drv and __drv.hoverboard then
+            local __hb = __drv.hoverboard
+            local __now = os.clock()
+            if __now - __lastJumpFire >= 0.03 then
+                __lastJumpFire = __now
+                __hb._jumpRequested = true
+                __hb._jumpCooldown = false
+                __jumpAt = __now
+                __boostOn = false
+                __jumpQueued = true
+                __jumpQueueTime = __now
+            end
+        end
     end)
 
     __rvs.Stepped:Connect(__CarryTick)
@@ -1791,6 +1840,7 @@ local function RunLoveboard()
         __mounting = false
         __hideUntil = 0
         __revealed = false
+        __jumpQueued = false
         __DMT()
         __wired = {}
         __jumpHeld = false
