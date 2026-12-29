@@ -123,58 +123,32 @@ local function StartShimmer()
 end
 StartShimmer()
 
-local function InstallBoardSpy()
-    if _G.__LBSpyActive then
-        return
-    end
-    _G.__LBSpyActive = true
+local GetBoardSignal = Instance.new("BindableEvent")
+local spyInstalled = false
 
-    local Players = game:GetService("Players")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local UserInputService = game:GetService("UserInputService")
-    local lp = Players.LocalPlayer
+local function InstallGetBoardSpy()
+    if spyInstalled then return end
+    spyInstalled = true
 
     local original
-    local enabled = true
-    local allowed = { GetBoard = true, SetBoard = true }
-    local seen = {}
-    local lastLog = 0
-
-    local function logRemote(remote, method, args)
-        if not enabled then return end
-        local now = os.clock()
-        if now - lastLog < 0.01 then return end
-        lastLog = now
-        local name = remote.Name
-        if not allowed[name] then return end
-        local info = {}
-        pcall(function()
-            for i, v in ipairs(args) do
-                if typeof(v) == "Instance" then
-                    info[i] = v:GetFullName()
-                elseif typeof(v) == "string" or typeof(v) == "number" or typeof(v) == "boolean" then
-                    info[i] = tostring(v)
-                else
-                    info[i] = typeof(v)
-                end
-            end
-        end)
-        local key = name .. ":" .. method
-        seen[key] = (seen[key] or 0) + 1
-        if seen[key] <= 5 then
-            print(("[LBSpy] %s:%s(%s)"):format(name, method, table.concat(info, ", ")))
+    local active = true
+    local function handle(remote, method, args)
+        if not active then return end
+        if not (remote and remote.Name == "GetBoard") then return end
+        if method ~= "FireServer" and method ~= "InvokeServer" then return end
+        local board = args and args[1]
+        if board == true or board == nil then
+            GetBoardSignal:Fire(true)
         end
     end
 
     local function hookNamecall(...)
         local remote = ...
-        if typeof(remote) == "Instance" then
+        if typeof(remote) == "Instance" and remote.Name == "GetBoard" then
             local method = getnamecallmethod()
             if method == "FireServer" or method == "InvokeServer" then
-                if allowed[remote.Name] then
-                    local args = { select(2, ...) }
-                    task.spawn(logRemote, remote, method, args)
-                end
+                local args = { select(2, ...) }
+                task.spawn(handle, remote, method, args)
             end
         end
         return original(...)
@@ -187,18 +161,18 @@ local function InstallBoardSpy()
 
     local function hookFireServer(...)
         local remote = ...
-        if typeof(remote) == "Instance" and allowed[remote.Name] then
+        if typeof(remote) == "Instance" and remote.Name == "GetBoard" then
             local args = { select(2, ...) }
-            task.spawn(logRemote, remote, "FireServer", args)
+            task.spawn(handle, remote, "FireServer", args)
         end
         return originalFire(...)
     end
 
     local function hookInvokeServer(...)
         local remote = ...
-        if typeof(remote) == "Instance" and allowed[remote.Name] then
+        if typeof(remote) == "Instance" and remote.Name == "GetBoard" then
             local args = { select(2, ...) }
-            task.spawn(logRemote, remote, "InvokeServer", args)
+            task.spawn(handle, remote, "InvokeServer", args)
         end
         return originalInvoke(...)
     end
@@ -215,33 +189,6 @@ local function InstallBoardSpy()
 
     hookfunction(remoteEvent.FireServer, newcclosure(hookFireServer))
     hookfunction(remoteFunction.InvokeServer, newcclosure(hookInvokeServer))
-
-    UserInputService.InputBegan:Connect(function(ip, gp)
-        if gp then return end
-        if ip.KeyCode == Enum.KeyCode.F9 then
-            enabled = not enabled
-            print("[LBSpy] " .. (enabled and "ON" or "OFF"))
-        end
-    end)
-
-    task.spawn(function()
-        local Net = ReplicatedStorage:FindFirstChild("Modules")
-        Net = Net and Net:FindFirstChild("Net")
-        if not Net then return end
-        local ok, net = pcall(require, Net)
-        if not ok or type(net) ~= "table" then return end
-        local ok2, ev = pcall(function()
-            return net:RemoteEvent("SetBoard")
-        end)
-        if not ok2 or not ev then return end
-        ev.OnClientEvent:Connect(function(board)
-            if board then
-                print("[LBSpy] SetBoard -> " .. (typeof(board) == "Instance" and board:GetFullName() or tostring(board)))
-            else
-                print("[LBSpy] SetBoard -> nil")
-            end
-        end)
-    end)
 end
 
 local function RunLoveboard()
@@ -270,7 +217,20 @@ local function RunLoveboard()
         jm = 60,
         ry = math.rad(90),
         sd = "rbxassetid://9125986205",
+        mountDelay = 0.3,
     }
+
+    local mod = rp:WaitForChild("Modules", 20)
+    local hbc = nil
+    if mod and mod:FindFirstChild("Flipper") then
+        local hm = mod:FindFirstChild("HoverboardController")
+        if hm then
+            local ok, r = pcall(require, hm)
+            if ok then
+                hbc = r
+            end
+        end
+    end
 
     local LoveboardRide = nil
     pcall(function()
@@ -294,21 +254,34 @@ local function RunLoveboard()
     end
 
     local bmd = nil
+    local tpl = nil
+    local tplIsModel = false
+    local drv = nil
     local cur = nil
+    local wld = nil
     local htl = nil
     local snd = nil
     local trn = {}
+    local capc = nil
+    local rpd = false
+    local jumpHeld = false
+    local jumpLatch = 0
+    local jumpAt = 0
+    local boostOn = false
+    local carryOn = false
+    local carryNext = 0
+    local humConn = nil
     local realFx = nil
+    local unableLock = false
     local animatorRef = nil
     local idleTrack = nil
     local rideTrack = nil
     local animCheckNext = 0
+    local mounting = false
+    local mountToken = 0
+    local hideUntil = 0
+    local revealed = false
     local Client = nil
-    local rpd = false
-    local wired = {}
-    local gameBoard = nil
-    local setBoardConn = nil
-    local boardMounted = false
 
     local function NSQ(points)
         local kps = {}
@@ -365,6 +338,15 @@ local function RunLoveboard()
     end
 
     local function FBP()
+        if tpl then
+            local ok, c = pcall(function()
+                return tpl:Clone()
+            end)
+            if ok and c then
+                return c
+            end
+            tpl = nil
+        end
         local exe = rp:FindFirstChild("exe_storage")
         local tools = exe and exe:FindFirstChild("tools")
         if tools then
@@ -379,15 +361,26 @@ local function RunLoveboard()
                             return h:Clone()
                         end)
                         if ok and cl then
-                            CLN(cl)
-                            cl.Anchored = false
-                            cl.CanCollide = false
-                            cl.Massless = true
-                            return cl
+                            tpl = cl
+                            tplIsModel = false
+                            break
                         end
                     end
                 end
             end
+        end
+        if tpl then
+            CLN(tpl)
+            tpl.Anchored = false
+            tpl.CanCollide = false
+            tpl.Massless = true
+            local ok, c = pcall(function()
+                return tpl:Clone()
+            end)
+            if ok and c then
+                return c
+            end
+            tpl = nil
         end
         return MSH()
     end
@@ -551,9 +544,7 @@ local function RunLoveboard()
     end
 
     local function SND(ch)
-        if snd and snd.Parent then
-            return
-        end
+        if snd and snd.Parent then return end
         local hrp = ch:FindFirstChild("HumanoidRootPart") or ch
         local s = Instance.new("Sound")
         s.Name = "LoveboardSoundPersistent"
@@ -567,16 +558,12 @@ local function RunLoveboard()
             snd.Volume = 0
             snd:Play()
         end
-        local tw = tws:Create(snd, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Volume = 0.5 })
-        tw:Play()
+        tws:Create(snd, TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Volume = 0.5 }):Play()
     end
 
     local function SOF()
-        if not snd or not snd.Parent then
-            return
-        end
-        local tw = tws:Create(snd, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { Volume = 0 })
-        tw:Play()
+        if not snd or not snd.Parent then return end
+        tws:Create(snd, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { Volume = 0 }):Play()
         task.delay(0.3, function()
             if snd and snd.Parent then
                 pcall(function()
@@ -584,6 +571,383 @@ local function RunLoveboard()
                     snd.TimePosition = 0
                     snd.Volume = 0
                 end)
+            end
+        end)
+    end
+
+    local function VCP()
+        if not drv then return end
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local v = hrp.AssemblyLinearVelocity
+        if v.Y > CFG.jm then
+            hrp.AssemblyLinearVelocity = Vector3.new(v.X, CFG.jm, v.Z)
+        end
+    end
+
+    local function NameLooksCarry(k)
+        local s = string.lower(tostring(k))
+        if s:find("egg") then return false end
+        return s:find("carry") ~= nil or s:find("grab") ~= nil or s:find("drag") ~= nil or s:find("hold") ~= nil or s:find("pickup") ~= nil or s:find("picked") ~= nil
+    end
+
+    local function AttrSaysCarry()
+        for _, inst in ipairs({ lp, lp.Character }) do
+            if inst then
+                local ok, at = pcall(function() return inst:GetAttributes() end)
+                if ok and type(at) == "table" then
+                    for k, v in pairs(at) do
+                        if NameLooksCarry(k) and v ~= nil and v ~= false and v ~= 0 then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function NearChars(rad)
+        local out = {}
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return out end
+        for _, p in ipairs(pl:GetPlayers()) do
+            if p ~= lp then
+                local oc = p.Character
+                local oh = oc and oc:FindFirstChild("HumanoidRootPart")
+                if oh and (oh.Position - hrp.Position).Magnitude <= rad then
+                    table.insert(out, oc)
+                end
+            end
+        end
+        return out
+    end
+
+    local function MassSaysCarry()
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+        local ok, asm = pcall(function() return hrp.AssemblyMass end)
+        if not ok or type(asm) ~= "number" then return false end
+        local own = 0
+        for _, d in ipairs(ch:GetDescendants()) do
+            if d:IsA("BasePart") then
+                local ok2, m = pcall(function() return d:GetMass() end)
+                if ok2 and type(m) == "number" then own = own + m end
+            end
+        end
+        if own < 1 then return false end
+        return asm > own * 1.45
+    end
+
+    local function ConstraintSaysCarry(near)
+        local ch = lp.Character
+        if not ch then return false end
+        local mine = {}
+        for _, d in ipairs(ch:GetDescendants()) do mine[d] = true end
+        if cur then mine[cur] = true end
+        for _, oc in ipairs(near) do
+            for _, d in ipairs(oc:GetDescendants()) do
+                if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") then
+                    local hit = false
+                    pcall(function()
+                        if d.Part0 and mine[d.Part0] then hit = true end
+                        if d.Part1 and mine[d.Part1] then hit = true end
+                    end)
+                    if not hit then
+                        pcall(function()
+                            local a0 = d.Attachment0
+                            local a1 = d.Attachment1
+                            if a0 and mine[a0.Parent] then hit = true end
+                            if a1 and mine[a1.Parent] then hit = true end
+                        end)
+                    end
+                    if hit then return true end
+                end
+            end
+        end
+        return false
+    end
+
+    local carried = {}
+
+    local function LinkedToMe(oc)
+        local ch = lp.Character
+        if not ch or not oc then return false end
+        local myHrp = ch:FindFirstChild("HumanoidRootPart")
+        local oh = oc:FindFirstChild("HumanoidRootPart")
+        if not myHrp or not oh then return false end
+        local pw = myHrp:FindFirstChild("PlayerWeldCarry")
+        if pw and (pw:IsA("Weld") or pw:IsA("WeldConstraint") or pw:IsA("JointInstance")) then
+            local p0, p1 = pw.Part0, pw.Part1
+            local function isMe(x) return x == myHrp or x:IsDescendantOf(ch) end
+            local function isOh(x) return x == oh or x:IsDescendantOf(oc) end
+            if p0 and p1 then
+                if (isMe(p0) and isOh(p1)) or (isMe(p1) and isOh(p0)) then
+                    return true
+                end
+            end
+        end
+        local mine = {}
+        for _, d in ipairs(ch:GetDescendants()) do mine[d] = true end
+        if cur then mine[cur] = true end
+        for _, root in ipairs({ ch, oc }) do
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") then
+                    local p0, p1 = d.Part0, d.Part1
+                    if p0 and p1 then
+                        local p0Me = mine[p0] or p0 == myHrp
+                        local p1Me = mine[p1] or p1 == myHrp
+                        local p0Oh = p0 == oh or p0:IsDescendantOf(oc)
+                        local p1Oh = p1 == oh or p1:IsDescendantOf(oc)
+                        if (p0Me and p1Oh) or (p1Me and p0Oh) then return true end
+                    end
+                    local a0, a1 = d.Attachment0, d.Attachment1
+                    if a0 and a1 then
+                        local q0, q1 = a0.Parent, a1.Parent
+                        local q0Me = mine[q0] or q0 == myHrp
+                        local q1Me = mine[q1] or q1 == myHrp
+                        local q0Oh = q0 == oh or q0:IsDescendantOf(oc)
+                        local q1Oh = q1 == oh or q1:IsDescendantOf(oc)
+                        if (q0Me and q1Oh) or (q1Me and q0Oh) then return true end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function AddToRaycastFilter(inst)
+        if not (drv and drv.hoverboard and drv.hoverboard._raycastParams) then return end
+        local filter = drv.hoverboard._raycastParams.FilterDescendantsInstances
+        if type(filter) ~= "table" then return end
+        for _, v in ipairs(filter) do
+            if v == inst then return end
+        end
+        table.insert(filter, inst)
+    end
+
+    local function RefreshRaycastFilter()
+        if not (drv and drv.hoverboard and drv.hoverboard._raycastParams) then return end
+        for _, p in ipairs(pl:GetPlayers()) do
+            if p ~= lp and p.Character then
+                AddToRaycastFilter(p.Character)
+            end
+        end
+    end
+
+    local function RelCarry(oc)
+        local rec = carried[oc]
+        if not rec then return end
+        carried[oc] = nil
+        pcall(function() if rec.align then rec.align:Destroy() end end)
+        pcall(function() if rec.force then rec.force:Destroy() end end)
+        pcall(function() if rec.att then rec.att:Destroy() end end)
+        if oc and oc.Parent then
+            local h = oc:FindFirstChildOfClass("Humanoid")
+            if h then
+                pcall(function()
+                    h.PlatformStand = false
+                    h.AutoRotate = true
+                end)
+            end
+        end
+    end
+
+    local function RelAllCarry()
+        local lst = {}
+        for oc in pairs(carried) do table.insert(lst, oc) end
+        for _, oc in ipairs(lst) do RelCarry(oc) end
+    end
+
+    local function CarryTarget()
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return nil end
+        local best = nil
+        local bestd = 99
+        for _, p in ipairs(pl:GetPlayers()) do
+            if p ~= lp then
+                local oc = p.Character
+                local oh = oc and oc:FindFirstChild("HumanoidRootPart")
+                if oh and oh.Parent and oc:FindFirstChildOfClass("Humanoid") then
+                    local d = (oh.Position - hrp.Position).Magnitude
+                    if d <= 10 then
+                        local linked = LinkedToMe(oc)
+                        if (linked or d <= 5.5) and d < bestd then
+                            best = oc
+                            bestd = d
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local function HoldCarry(oc)
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local oh = oc and oc:FindFirstChild("HumanoidRootPart")
+        local hum = oc and oc:FindFirstChildOfClass("Humanoid")
+        if not (hrp and oh and hum) then return end
+        AddToRaycastFilter(oc)
+        local linked = LinkedToMe(oc)
+        if linked then
+            local rec = carried[oc]
+            if not rec then
+                rec = { linked = true }
+                carried[oc] = rec
+            end
+            pcall(function()
+                hum.PlatformStand = true
+                hum.AutoRotate = false
+            end)
+            return
+        end
+        local rec = carried[oc]
+        if not rec or not rec.force or not rec.force.Parent or not rec.align or not rec.align.Parent then
+            if rec then RelCarry(oc) end
+            local att = Instance.new("Attachment")
+            att.Name = "LoveboardCarry"
+            att.Parent = oh
+            local f = Instance.new("VectorForce")
+            f.Name = "LoveboardNoGrav"
+            f.Attachment0 = att
+            f.RelativeTo = Enum.ActuatorRelativeTo.World
+            f.ApplyAtCenterOfMass = true
+            f.Force = Vector3.new(0, oh.AssemblyMass * workspace.Gravity, 0)
+            f.Parent = oh
+            local a = Instance.new("AlignOrientation")
+            a.Name = "LoveboardAngle"
+            a.Attachment0 = att
+            a.Mode = Enum.OrientationAlignmentMode.OneAttachment
+            a.RigidityEnabled = true
+            a.ReactionTorqueEnabled = false
+            a.Parent = oh
+            rec = { att = att, force = f, align = a }
+            carried[oc] = rec
+        end
+        pcall(function()
+            hum.PlatformStand = true
+            hum.AutoRotate = false
+        end)
+        pcall(function()
+            rec.force.Force = Vector3.new(0, oh.AssemblyMass * workspace.Gravity, 0)
+        end)
+        local base = hrp.CFrame
+        local targetC = CFrame.new(oh.Position) * (base - base.Position)
+        pcall(function() rec.align.CFrame = targetC end)
+        local vy = hrp.AssemblyLinearVelocity.Y
+        local v = oh.AssemblyLinearVelocity
+        if math.abs(v.Y - vy) > 0.5 then
+            pcall(function()
+                oh.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
+            end)
+        end
+    end
+
+    local function CheckCarry()
+        if AttrSaysCarry() then return true end
+        local near = NearChars(14)
+        if #near == 0 then return false end
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            for _, oc in ipairs(near) do
+                local oh = oc:FindFirstChild("HumanoidRootPart")
+                if oh and (oh.Position - hrp.Position).Magnitude <= 5.5 then
+                    return true
+                end
+            end
+        end
+        if MassSaysCarry() then return true end
+        return ConstraintSaysCarry(near)
+    end
+
+    local function IsRagdollBlocked()
+        local ch = lp.Character
+        if not ch then return true end
+        if ch:FindFirstChild("RagdollTrigger") or ch:FindFirstChild("Dead") or ch:FindFirstChild("BeingCarried") or ch:FindFirstChild("stunned") then
+            return true
+        end
+        local hum = ch:FindFirstChildOfClass("Humanoid")
+        if not hum then return true end
+        if hum.Health <= 0 then return true end
+        local ok, rag = pcall(function()
+            return hum:GetAttribute("Ragdoll") or ch:GetAttribute("Ragdoll") or lp:GetAttribute("Ragdoll")
+        end)
+        if ok and rag then return true end
+        local state = hum:GetState()
+        if state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.Dead then return true end
+        return false
+    end
+
+    local function IsLoveboardBlockedByMap()
+        if unableLock then return true end
+        local ch = lp.Character
+        if ch then
+            for k, v in pairs(ch:GetAttributes()) do
+                local s = string.lower(k)
+                if (s:find("loveboard") or s:find("hover")) and (v == false or v == "false" or v == 0 or s:find("block") or s:find("disabl")) then
+                    return true
+                end
+            end
+        end
+        for k, v in pairs(workspace:GetAttributes()) do
+            local s = string.lower(k)
+            if (s:find("loveboard") or s:find("hover")) and (v == false or v == "false" or v == 0 or s:find("block") or s:find("disabl")) then
+                return true
+            end
+        end
+        if drv and drv.hoverboard then
+            local hb = drv.hoverboard
+            if hb._blocked == true or hb._disabled == true or hb._canUse == false then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function JumpDown()
+        if jumpHeld or os.clock() < jumpLatch then return true end
+        local ch = lp.Character
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Jump then return true end
+        if uis:IsKeyDown(Enum.KeyCode.Space) or uis:IsKeyDown(Enum.KeyCode.ButtonA) then return true end
+        return false
+    end
+
+    local function BindHum(ch)
+        if humConn then
+            humConn:Disconnect()
+            humConn = nil
+        end
+        if not ch then return end
+        local hum = ch:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        humConn = hum:GetPropertyChangedSignal("Jump"):Connect(function()
+            if hum.Jump then
+                jumpLatch = os.clock() + 0.35
+            end
+        end)
+    end
+
+    local function TriggerJump(hb, now)
+        hb._jumpRequested = true
+        hb._jumpCooldown = true
+        jumpAt = now
+        boostOn = false
+        task.delay(0.3, function()
+            if drv and drv.hoverboard == hb then
+                hb._jumpRequested = false
+            end
+        end)
+        task.delay(1.5, function()
+            if drv and drv.hoverboard == hb then
+                hb._jumpCooldown = false
             end
         end)
     end
@@ -604,21 +968,13 @@ local function RunLoveboard()
 
     local function SetupBoardAnims(board)
         StopBoardAnims()
-        if not board then
-            return
-        end
-        if not (LoveboardRide and type(LoveboardRide) == "table" and type(LoveboardRide.GetBoardAnimations) == "function") then
-            return
-        end
+        if not board then return end
+        if not (LoveboardRide and type(LoveboardRide) == "table" and type(LoveboardRide.GetBoardAnimations) == "function") then return end
         local ok, animator, idleAnim, rideAnim = pcall(LoveboardRide.GetBoardAnimations, board, CFG.sk)
-        if not (ok and animator) then
-            return
-        end
+        if not (ok and animator) then return end
         animatorRef = animator
         if idleAnim and idleAnim.AnimationId ~= "" then
-            local ok2, tr = pcall(function()
-                return animator:LoadAnimation(idleAnim)
-            end)
+            local ok2, tr = pcall(function() return animator:LoadAnimation(idleAnim) end)
             if ok2 and tr then
                 tr.Looped = true
                 tr.Priority = Enum.AnimationPriority.Idle
@@ -626,27 +982,21 @@ local function RunLoveboard()
             end
         end
         if rideAnim and rideAnim.AnimationId ~= "" then
-            local ok3, tr = pcall(function()
-                return animator:LoadAnimation(rideAnim)
-            end)
+            local ok3, tr = pcall(function() return animator:LoadAnimation(rideAnim) end)
             if ok3 and tr then
                 tr.Looped = true
                 tr.Priority = Enum.AnimationPriority.Movement
                 rideTrack = tr
             end
         end
-        if rideTrack then
-            pcall(function() rideTrack:Play(0) end)
-        end
+        if rideTrack then pcall(function() rideTrack:Play(0) end) end
         if idleTrack and (not rideTrack or not rideTrack.IsPlaying) then
             pcall(function() idleTrack:Play(0) end)
         end
     end
 
     local function EnsureBoardAnims()
-        if not animatorRef then
-            return
-        end
+        if not animatorRef then return end
         if rideTrack and not rideTrack.IsPlaying then
             pcall(function() rideTrack:Play(0) end)
         end
@@ -656,9 +1006,7 @@ local function RunLoveboard()
     end
 
     local function SetToolHidden(hidden)
-        if not htl then
-            return
-        end
+        if not htl then return end
         if hidden then
             local h = htl:FindFirstChild("Handle")
             if h then
@@ -682,27 +1030,129 @@ local function RunLoveboard()
         end
     end
 
-    local function RevealBoard(board)
-        if not board then
-            return
+    local function RevealBoard()
+        if not drv or not cur or revealed then return end
+        revealed = true
+        cur.Transparency = 0
+        EFX(cur)
+        if LoveboardRide and type(LoveboardRide) == "table" and type(LoveboardRide.StartBoardEffects) == "function" then
+            local holder = Instance.new("Folder")
+            holder.Name = "LoveboardBaseModel"
+            holder.Parent = workspace
+            cur.Parent = holder
+            local ok, list = pcall(LoveboardRide.StartBoardEffects, holder, CFG.sk)
+            if ok and type(list) == "table" then
+                realFx = list
+            end
         end
-        if board:IsA("BasePart") then
-            board.Transparency = 0
-        end
-        pcall(EFX, board)
-        SetupBoardAnims(board)
+        SetupBoardAnims(cur)
         SetToolHidden(true)
         local ch = lp.Character
-        if ch then
-            SND(ch)
+        if ch then SND(ch) end
+    end
+
+    local function CarryTick()
+        if drv and hideUntil > 0 and os.clock() >= hideUntil then
+            hideUntil = 0
+            RevealBoard()
+        end
+        if drv and IsLoveboardBlockedByMap() then
+            unableLock = true
+            DMT()
+            return
+        end
+        if drv and IsRagdollBlocked() then
+            DMT()
+            return
+        end
+        if not drv then
+            carryOn = false
+            RelAllCarry()
+            return
+        end
+        if hideUntil > 0 and drv.hoverboard then
+            local hb = drv.hoverboard
+            local bv = hb._bodyVelocity
+            if bv and bv.Parent then
+                local curV = bv.Velocity
+                bv.Velocity = Vector3.new(curV.X, math.min(0, curV.Y), curV.Z)
+            end
+            hb._heightVal = 0
+            hb._heightVel = 0
+        end
+        local nowA = os.clock()
+        if nowA >= animCheckNext then
+            animCheckNext = nowA + 0.25
+            EnsureBoardAnims()
+        end
+        local now = os.clock()
+        if now >= carryNext then
+            carryNext = now + 0.15
+            RefreshRaycastFilter()
+            carryOn = CheckCarry()
+        end
+        if not carryOn then
+            RelAllCarry()
+            return
+        end
+        local tgt = CarryTarget()
+        if tgt then HoldCarry(tgt) end
+        local snap = {}
+        for oc in pairs(carried) do table.insert(snap, oc) end
+        local myhrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+        for _, oc in ipairs(snap) do
+            local oh = oc:FindFirstChild("HumanoidRootPart")
+            if oc ~= tgt and ((not oh) or (not myhrp) or (oh.Position - myhrp.Position).Magnitude > 14) then
+                RelCarry(oc)
+            end
+        end
+        local hb = drv.hoverboard
+        if not hb then return end
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        if JumpDown() and not hb._jumpRequested and not hb._jumpCooldown then
+            TriggerJump(hb, now)
+        end
+        if not hb._jumpRequested then
+            boostOn = false
+            return
+        end
+        local bv = hb._bodyVelocity
+        if not bv or not bv.Parent then return end
+        local vy = hrp.AssemblyLinearVelocity.Y
+        if not boostOn and now > jumpAt + 0.12 and vy < 10 then
+            boostOn = true
+        end
+        if boostOn then
+            local tv = bv.Velocity
+            local ny = math.min(45, math.max(tv.Y, vy) + 3.2)
+            if ny > tv.Y then
+                bv.Velocity = Vector3.new(tv.X, ny, tv.Z)
+            end
         end
     end
 
-    local function ClearBoard()
-        boardMounted = false
+    local function DMT()
+        hideUntil = 0
+        revealed = false
+        mounting = false
+        mountToken = mountToken + 1
         StopBoardAnims()
         SetToolHidden(false)
         SOF()
+        if capc then
+            capc:Disconnect()
+            capc = nil
+        end
+        if drv then
+            pcall(function() drv:dismount() end)
+            drv = nil
+        end
+        if wld then
+            wld:Destroy()
+            wld = nil
+        end
         if realFx then
             for _, fx in ipairs(realFx) do
                 pcall(function() fx:Destroy() end)
@@ -711,45 +1161,99 @@ local function RunLoveboard()
         end
         if cur then
             pcall(function() cs:RemoveTag(cur, "LoveboardBoard") end)
+            local p = cur.Parent
+            cur:Destroy()
+            if p and p.Name == "LoveboardBaseModel" then
+                p:Destroy()
+            end
             cur = nil
         end
-        gameBoard = nil
+        carryOn = false
+        RelAllCarry()
+        boostOn = false
+        local ch = lp.Character
+        if ch then
+            local hum = ch:FindFirstChildOfClass("Humanoid")
+            if hum then
+                hum.PlatformStand = false
+                pcall(function()
+                    hum:ChangeState(Enum.HumanoidStateType.Freefall)
+                end)
+            end
+            local hrp = ch:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local v = hrp.AssemblyLinearVelocity
+                hrp.AssemblyLinearVelocity = Vector3.new(math.clamp(v.X, -18, 18), math.clamp(v.Y, -60, 6), math.clamp(v.Z, -18, 18))
+            end
+        end
     end
 
-    local function HookSetBoard()
-        if setBoardConn then
-            setBoardConn:Disconnect()
-            setBoardConn = nil
-        end
-        local Net = rp:FindFirstChild("Modules")
-        Net = Net and Net:FindFirstChild("Net")
-        if not Net then
+    local function DoMount()
+        if drv or not hbc then return end
+        if IsRagdollBlocked() then return end
+        if IsLoveboardBlockedByMap() then
+            unableLock = true
             return
         end
-        local ok, net = pcall(require, Net)
-        if not ok or type(net) ~= "table" then
-            return
-        end
-        local ok2, ev = pcall(function()
-            return net:RemoteEvent("SetBoard")
-        end)
-        if not ok2 or not ev then
-            return
-        end
-        setBoardConn = ev.OnClientEvent:Connect(function(board)
-            if board then
-                gameBoard = board
-                cur = board
-                boardMounted = true
-                task.delay(0.05, function()
-                    if gameBoard == board then
-                        RevealBoard(board)
-                    end
-                end)
-            else
-                ClearBoard()
+        local ch = lp.Character
+        if not ch then return end
+        local hrp = ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        if not bmd then bmd = GMD() end
+        if type(hbc.canUse) == "function" then
+            local ok, can = pcall(hbc.canUse, hbc, bmd)
+            if ok and can == false then
+                unableLock = true
+                return
             end
-        end)
+        end
+        if type(hbc.CanUse) == "function" then
+            local ok, can = pcall(hbc.CanUse, hbc, bmd)
+            if ok and can == false then
+                unableLock = true
+                return
+            end
+        end
+        if not hrp:FindFirstChildOfClass("Attachment") then
+            local a = Instance.new("Attachment")
+            a.Name = "RootAttachment"
+            a.Parent = hrp
+        end
+        local b = bmd:Clone()
+        b.Name = "Base"
+        b.Anchored = false
+        b.CanCollide = false
+        b.Massless = true
+        b.Parent = workspace
+        b.CFrame = hrp.CFrame * CFrame.new(CFG.lx, CFG.oy, CFG.lz or 0) * CFrame.Angles(0, CFG.ry, 0)
+        b.Transparency = 1
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = b
+        w.Part1 = hrp
+        w.Parent = b
+        local c = hbc.new(b)
+        c:Init(b)
+        drv = c
+        cur = b
+        wld = w
+        if drv and drv.hoverboard and drv.hoverboard._bodyVelocity then
+            drv.hoverboard._bodyVelocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+        end
+        RefreshRaycastFilter()
+        if not capc then
+            capc = rvs.RenderStepped:Connect(VCP)
+        end
+        hideUntil = os.clock() + CFG.mountDelay
+    end
+
+    local function MNT()
+        if mounting or drv or not hbc then return end
+        if IsRagdollBlocked() then return end
+        if IsLoveboardBlockedByMap() then
+            unableLock = true
+            return
+        end
+        DoMount()
     end
 
     local function GenerateRealisticId()
@@ -763,26 +1267,14 @@ local function RunLoveboard()
     end
 
     local function AlreadyOwns(weaponName)
-        if not Client then
-            return false
-        end
-        local ok, data = pcall(function()
-            return Client:GetReplion("Data")
-        end)
-        if not ok or not data then
-            return false
-        end
-        local ok2, inv = pcall(function()
-            return data:Get("NewInventory.Items")
-        end)
-        if not ok2 or not inv then
-            return false
-        end
+        if not Client then return false end
+        local ok, data = pcall(function() return Client:GetReplion("Data") end)
+        if not ok or not data then return false end
+        local ok2, inv = pcall(function() return data:Get("NewInventory.Items") end)
+        if not ok2 or not inv then return false end
         for _, list in pairs(inv) do
             for _, item in pairs(list) do
-                if item and item.Name == weaponName then
-                    return true
-                end
+                if item and item.Name == weaponName then return true end
             end
         end
         return false
@@ -797,25 +1289,17 @@ local function RunLoveboard()
         }
         for _, tag in ipairs(variants) do
             if tag ~= "" then
-                pcall(function()
-                    cs:AddTag(tool, tag)
-                end)
+                pcall(function() cs:AddTag(tool, tag) end)
             end
         end
     end
 
     local function IsLoveboardTool(tool)
-        if not tool or not tool:IsA("Tool") then
-            return false
-        end
+        if not tool or not tool:IsA("Tool") then return false end
         local nm = tostring(tool.Name):lower()
-        if nm == "loveboard" then
-            return true
-        end
+        if nm == "loveboard" then return true end
         local orig = tool:GetAttribute("OriginalWeapon")
-        if orig and tostring(orig):lower() == "loveboard" then
-            return true
-        end
+        if orig and tostring(orig):lower() == "loveboard" then return true end
         return false
     end
 
@@ -823,98 +1307,68 @@ local function RunLoveboard()
         local ch = lp.Character
         if ch then
             for _, c in ipairs(ch:GetChildren()) do
-                if IsLoveboardTool(c) then
-                    return c
-                end
+                if IsLoveboardTool(c) then return c end
             end
         end
         local bp = lp:FindFirstChild("Backpack")
         if bp then
             for _, c in ipairs(bp:GetChildren()) do
-                if IsLoveboardTool(c) then
-                    return c
-                end
+                if IsLoveboardTool(c) then return c end
             end
         end
         return nil
     end
 
+    local function HasLoveboardToolNow()
+        return FindLoveboardTool() ~= nil
+    end
+
     local function RPL()
-        if rpd then
-            return true
-        end
+        if rpd then return true end
         local Modules = rp:FindFirstChild("Modules")
         local rm = Modules and Modules:FindFirstChild("Replion")
-        if not rm then
-            return false
-        end
+        if not rm then return false end
         local ok, res = pcall(require, rm)
-        if not ok or type(res) ~= "table" then
-            return false
-        end
+        if not ok or type(res) ~= "table" then return false end
         Client = res.Client
-        if not Client then
-            return false
-        end
+        if not Client then return false end
         local dt = nil
         pcall(function()
-            if Client.WaitReplion then
-                dt = Client:WaitReplion("Data")
-            end
+            if Client.WaitReplion then dt = Client:WaitReplion("Data") end
         end)
         if not dt then
             pcall(function()
-                if Client.GetReplion then
-                    dt = Client:GetReplion("Data")
-                end
+                if Client.GetReplion then dt = Client:GetReplion("Data") end
             end)
         end
-        if not dt then
-            return false
-        end
+        if not dt then return false end
         if not AlreadyOwns(CFG.nm) then
             local id = GenerateRealisticId()
             local ok3 = pcall(function()
                 dt:_set("NewInventory.Items.Weapon." .. id, { Name = CFG.nm, Id = id, Equipped = false })
             end)
-            if not ok3 then
-                return false
-            end
+            if not ok3 then return false end
         end
         rpd = true
         return true
     end
 
     local function GiveWeapon(weaponName)
-        if not Client then
-            RPL()
-        end
-        if not Client then
-            return nil
-        end
+        if not Client then RPL() end
+        if not Client then return nil end
         local Shared = rp:FindFirstChild("Shared")
         local WeaponsData = {}
         local w = Shared and Shared:FindFirstChild("Weapons")
         if w then
             local ok, res = pcall(require, w)
-            if ok and type(res) == "table" then
-                WeaponsData = res
-            end
+            if ok and type(res) == "table" then WeaponsData = res end
         end
         local weaponInfo = WeaponsData[weaponName]
-        if not weaponInfo then
-            return nil
-        end
+        if not weaponInfo then return nil end
         local existing = FindLoveboardTool()
-        if existing then
-            return existing
-        end
-        local ok2, dataReplion = pcall(function()
-            return Client:GetReplion("Data")
-        end)
-        if not ok2 or not dataReplion then
-            return nil
-        end
+        if existing then return existing end
+        local ok2, dataReplion = pcall(function() return Client:GetReplion("Data") end)
+        if not ok2 or not dataReplion then return nil end
         local owns = AlreadyOwns(weaponName)
         if not owns then
             local newId = GenerateRealisticId()
@@ -922,14 +1376,10 @@ local function RunLoveboard()
             local ok3 = pcall(function()
                 dataReplion:_set("NewInventory.Items.Weapon." .. newId, newItem)
             end)
-            if not ok3 then
-                return nil
-            end
+            if not ok3 then return nil end
         end
         local backpack = lp:FindFirstChildOfClass("Backpack")
-        if not backpack then
-            return nil
-        end
+        if not backpack then return nil end
         local toolName = weaponInfo.ToolName or weaponName
         local toolStorage = rp:FindFirstChild("exe_storage") and rp.exe_storage:FindFirstChild("tools")
         local realTool = nil
@@ -980,151 +1430,125 @@ local function RunLoveboard()
                 handle.MeshId = CFG.mi
                 handle.TextureID = CFG.ti
             end
-            pcall(function()
-                handle.MeshSize = CFG.ms
-            end)
+            pcall(function() handle.MeshSize = CFG.ms end)
             handle.Parent = tool
         end
         AddWeaponTags(tool, weaponName, weaponInfo)
-        if not tool:GetAttribute("AdminTemp") then
-            tool:SetAttribute("AdminTemp", true)
-        end
-        if not tool:GetAttribute("OriginalWeapon") then
-            tool:SetAttribute("OriginalWeapon", weaponName)
-        end
+        if not tool:GetAttribute("AdminTemp") then tool:SetAttribute("AdminTemp", true) end
+        if not tool:GetAttribute("OriginalWeapon") then tool:SetAttribute("OriginalWeapon", weaponName) end
         return tool
     end
 
     local function ApplyToolAppearance(t)
-        if not t then
-            return
-        end
+        if not t then return end
         local h = t:FindFirstChild("Handle")
-        if not h then
-            return
-        end
+        if not h then return end
         h.Anchored = false
         h.CanCollide = false
         h.Massless = true
         h.Transparency = 0
         h.Size = CFG.bs
         if h:IsA("MeshPart") then
-            pcall(function()
-                h.MeshSize = CFG.ms
-            end)
+            pcall(function() h.MeshSize = CFG.ms end)
         end
         local p, r = CFG.hp, CFG.hr
         t.Grip = CFrame.new(p.X, p.Y, p.Z) * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
     end
 
+    local wired = {}
+
     local function WireTool(tool)
-        if not tool or wired[tool] then
-            return
-        end
+        if not tool or wired[tool] then return end
         wired[tool] = true
         ApplyToolAppearance(tool)
         htl = tool
         pcall(function()
-            tool.Equipped:Connect(function()
-                ApplyToolAppearance(tool)
-            end)
             tool.Activated:Connect(function()
-                if not setBoardConn then
-                    HookSetBoard()
+                if IsRagdollBlocked() then
+                    if drv then DMT() end
+                    return
+                end
+                if drv then
+                    DMT()
+                else
+                    MNT()
                 end
             end)
             tool.Unequipped:Connect(function()
-                if not boardMounted then
-                    ClearBoard()
-                end
+                if drv then DMT() end
+            end)
+            tool.Equipped:Connect(function()
+                ApplyToolAppearance(tool)
             end)
         end)
     end
 
     local function MKT()
         local bp = lp:FindFirstChildOfClass("Backpack")
-        if not bp then
-            return
-        end
+        if not bp then return end
         local t = FindLoveboardTool()
-        if not t then
-            t = GiveWeapon(CFG.nm)
-        end
-        if not t then
-            return
-        end
-        if t.Parent ~= bp then
-            t.Parent = bp
-        end
+        if not t then t = GiveWeapon(CFG.nm) end
+        if not t then return end
+        if t.Parent ~= bp then t.Parent = bp end
         WireTool(t)
     end
 
     local function TGL()
-        if boardMounted then
-            ClearBoard()
-            local ch = lp.Character
-            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-            local tool = FindLoveboardTool()
-            if tool then
-                pcall(function() tool:Deactivate() end)
-                if hum then
-                    pcall(function() hum:UnequipTools() end)
-                end
-            end
+        if unableLock then return end
+        if IsRagdollBlocked() then
+            if drv then DMT() end
+            return
+        end
+        if drv then
+            DMT()
             return
         end
         local ch = lp.Character
         local hum = ch and ch:FindFirstChildOfClass("Humanoid")
         local tool = FindLoveboardTool()
-        if tool and hum then
-            if tool.Parent ~= ch then
-                pcall(function() hum:EquipTool(tool) end)
-                task.wait(0.08)
-            end
-            pcall(function() tool:Activate() end)
-            if not setBoardConn then
-                HookSetBoard()
-            end
+        if tool and hum and tool.Parent ~= ch then
+            pcall(function() hum:EquipTool(tool) end)
         end
+        MNT()
     end
 
     uis.InputBegan:Connect(function(ip, gp)
-        if gp then
-            return
+        if gp then return end
+        if ip.KeyCode == Enum.KeyCode.Space then
+            jumpHeld = true
+            jumpLatch = os.clock() + 0.35
         end
         if ip.KeyCode == Enum.KeyCode.G then
             TGL()
         end
     end)
 
-    rvs.Stepped:Connect(function()
-        if gameBoard then
-            local now = os.clock()
-            if now >= animCheckNext then
-                animCheckNext = now + 0.25
-                EnsureBoardAnims()
-            end
+    uis.InputEnded:Connect(function(ip)
+        if ip.KeyCode == Enum.KeyCode.Space then
+            jumpHeld = false
         end
     end)
+
+    uis.JumpRequest:Connect(function()
+        jumpLatch = os.clock() + 0.35
+    end)
+
+    rvs.Stepped:Connect(CarryTick)
 
     local function ScanTools()
         local ch = lp.Character
         if ch then
             for _, c in ipairs(ch:GetChildren()) do
-                if IsLoveboardTool(c) then
-                    WireTool(c)
-                end
+                if IsLoveboardTool(c) then WireTool(c) end
             end
         end
         local bp = lp:FindFirstChild("Backpack")
         if bp then
             for _, c in ipairs(bp:GetChildren()) do
-                if IsLoveboardTool(c) then
-                    WireTool(c)
-                end
+                if IsLoveboardTool(c) then WireTool(c) end
             end
         end
-        if not FindLoveboardTool() then
+        if not HasLoveboardToolNow() then
             if not Client then
                 task.spawn(RPL)
             else
@@ -1141,11 +1565,17 @@ local function RunLoveboard()
     end)
 
     local function RST()
-        ClearBoard()
+        unableLock = false
+        mounting = false
+        hideUntil = 0
+        revealed = false
+        DMT()
         wired = {}
+        jumpHeld = false
+        jumpLatch = 0
         task.wait(0.5)
+        BindHum(lp.Character)
         MKT()
-        HookSetBoard()
         if not rpd then
             task.spawn(RPL)
         end
@@ -1158,28 +1588,30 @@ local function RunLoveboard()
     end
 
     lp.CharacterRemoving:Connect(function()
-        ClearBoard()
+        DMT()
+        if humConn then
+            humConn:Disconnect()
+            humConn = nil
+        end
     end)
 
     task.spawn(function()
         while task.wait(3) do
-            if not htl or not htl.Parent then
-                MKT()
-            end
-            if not rpd then
-                task.spawn(RPL)
-            end
+            if not htl or not htl.Parent then MKT() end
+            if not rpd then task.spawn(RPL) end
+        end
+    end)
+
+    GetBoardSignal.Event:Connect(function()
+        if not drv then
+            MNT()
         end
     end)
 
     _G.LoveboardCombo = {
-        begin = function()
-        end,
-        ["end"] = function()
-        end,
-        isActive = function()
-            return boardMounted
-        end,
+        begin = function() end,
+        ["end"] = function() end,
+        isActive = function() return drv ~= nil end,
     }
 end
 
@@ -1197,7 +1629,7 @@ OpLoveBtn.MouseButton1Click:Connect(function()
     OpStatus.Text = "Đang nhận Loveboard..."
     OpStatus.TextColor3 = tOp.accent
     task.spawn(function()
-        InstallBoardSpy()
+        InstallGetBoardSpy()
         local ok, err = pcall(RunLoveboard)
         if ok then
             OpStatus.Text = "Đã nhận Loveboard"
