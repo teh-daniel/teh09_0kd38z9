@@ -1602,6 +1602,53 @@ local function RunLoveboard()
         end
     end)
 
+    local function SetupRemoteTrigger()
+        local Modules = rp:FindFirstChild("Modules")
+        if not Modules then return end
+        local function tryHook(remote)
+            if not remote or remote:GetAttribute("__LB_Hooked") then return end
+            remote:SetAttribute("__LB_Hooked", true)
+            local oldFire
+            oldFire = hookfunction(remote.FireServer, function(self, ...)
+                local args = { ... }
+                if args[1] == true and not drv then
+                    local ch = lp.Character
+                    local holding = false
+                    if ch then
+                        for _, c in ipairs(ch:GetChildren()) do
+                            if IsLoveboardTool(c) then
+                                holding = true
+                                break
+                            end
+                        end
+                    end
+                    if holding and not IsRagdollBlocked() and not IsLoveboardBlockedByMap() then
+                        task.delay(0.05, function()
+                            if not drv and not IsRagdollBlocked() and not IsLoveboardBlockedByMap() then
+                                DoMount()
+                            end
+                        end)
+                    end
+                end
+                return oldFire(self, ...)
+            end)
+        end
+        local function scan()
+            local Net = Modules:FindFirstChild("Net")
+            if not Net then return end
+            local r = Net:FindFirstChild("RE/GetBoard")
+            if r and r:IsA("RemoteEvent") then tryHook(r) end
+        end
+        scan()
+        Modules.DescendantAdded:Connect(function(d)
+            if d.Name == "RE/GetBoard" and d:IsA("RemoteEvent") then
+                tryHook(d)
+            end
+        end)
+    end
+
+    task.spawn(SetupRemoteTrigger)
+
     GetBoardSignal.Event:Connect(function()
         if not drv then
             MNT()
