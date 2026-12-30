@@ -1287,10 +1287,11 @@ local FIXED_SLOTS = 5
 local COMBO_SAVE = "TH_ComboDeck.json"
 local HttpService = game:GetService("HttpService")
 local comboRunning = {[1] = false, [2] = false}
+local COMBO_COOLDOWN = 0.7
 
 local comboState = {
-    [1] = {slots = {"", "", "", "", ""}, toggleOn = false, locked = false, gui = nil, container = nil, slotList = nil, toggleBtn = nil, lockBtn = nil, slotBtns = {}, stroke = nil, btnStroke = nil, lockStroke = nil, guiRefresh = nil},
-    [2] = {slots = {"", "", "", "", ""}, toggleOn = false, locked = false, gui = nil, container = nil, slotList = nil, toggleBtn = nil, lockBtn = nil, slotBtns = {}, stroke = nil, btnStroke = nil, lockStroke = nil, guiRefresh = nil},
+    [1] = {slots = {"", "", "", "", ""}, toggleOn = false, locked = false, cooldownUntil = 0, gui = nil, container = nil, slotList = nil, toggleBtn = nil, lockBtn = nil, slotBtns = {}, stroke = nil, btnStroke = nil, lockStroke = nil, guiRefresh = nil},
+    [2] = {slots = {"", "", "", "", ""}, toggleOn = false, locked = false, cooldownUntil = 0, gui = nil, container = nil, slotList = nil, toggleBtn = nil, lockBtn = nil, slotBtns = {}, stroke = nil, btnStroke = nil, lockStroke = nil, guiRefresh = nil},
 }
 
 local function canFile() return type(readfile) == "function" and type(writefile) == "function" end
@@ -1391,6 +1392,7 @@ end
 
 local function fireComboOnce(idx)
     if comboRunning[idx] then return end
+    if os.clock() < comboState[idx].cooldownUntil then return end
     comboRunning[idx] = true
     task.spawn(function()
         local char = Player.Character
@@ -1429,6 +1431,12 @@ local function fireComboOnce(idx)
 
         if speedConn then speedConn:Disconnect() end
         comboRunning[idx] = false
+
+        comboState[idx].cooldownUntil = os.clock() + COMBO_COOLDOWN
+        if comboState[idx].guiRefresh then comboState[idx].guiRefresh() end
+        task.delay(COMBO_COOLDOWN, function()
+            if comboState[idx].guiRefresh then comboState[idx].guiRefresh() end
+        end)
     end)
 end
 
@@ -1901,23 +1909,37 @@ local function createComboExecGui(idx)
             refreshBlockers()
         end
         if wasClick and comboState[idx].locked then
+            if os.clock() < comboState[idx].cooldownUntil then return end
             task.spawn(function() fireComboOnce(idx) end)
         end
     end)
 
     local function refresh()
-        if comboState[idx].locked then
+        local onCooldown = os.clock() < comboState[idx].cooldownUntil
+        if onCooldown then
+            stroke.Color = Color3.fromRGB(120, 120, 120)
+            stroke.Transparency = 0.1
+            dragHint.Text = "⏳"
+            dragHint.TextColor3 = Color3.fromRGB(120, 120, 120)
+            fireBtn.TextColor3 = Color3.fromRGB(120, 120, 120)
+            frame.BackgroundTransparency = 0.4
+            frame.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+        elseif comboState[idx].locked then
             stroke.Color = accent
             stroke.Transparency = 0.05
             dragHint.Text = "🔒"
             dragHint.TextColor3 = accent
             fireBtn.TextColor3 = accent
+            frame.BackgroundTransparency = 0.05
+            frame.BackgroundColor3 = tAim.elementBackground
         else
             stroke.Color = accent
             stroke.Transparency = 0.35
             dragHint.Text = "🔓"
             dragHint.TextColor3 = tAim.subText
             fireBtn.TextColor3 = accent
+            frame.BackgroundTransparency = 0.05
+            frame.BackgroundColor3 = tAim.elementBackground
         end
     end
     refresh()
